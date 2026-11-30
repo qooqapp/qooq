@@ -166,8 +166,11 @@ type fakeRuntime struct {
 	nextContainerID int
 
 	// Injectable hooks. All are optional.
-	CreateContainerFunc    func(spec runtime.ContainerSpec) (runtime.ContainerID, error)
-	StartContainerFunc     func(id runtime.ContainerID) error
+	CreateContainerFunc func(spec runtime.ContainerSpec) (runtime.ContainerID, error)
+	StartContainerFunc  func(id runtime.ContainerID) error
+	// StartBlocksUntilCancel makes StartContainer hang until its ctx is
+	// done, like a docker engine whose VM is asleep.
+	StartBlocksUntilCancel bool
 	StopContainerFunc      func(id runtime.ContainerID) error
 	RemoveContainerFunc    func(id runtime.ContainerID) error
 	InspectContainerFunc   func(id runtime.ContainerID) (runtime.ContainerStatus, error)
@@ -312,6 +315,10 @@ func (f *fakeRuntime) CreateContainer(ctx context.Context, spec runtime.Containe
 
 func (f *fakeRuntime) StartContainer(ctx context.Context, id runtime.ContainerID) error {
 	f.record("StartContainer", string(id))
+	if f.StartBlocksUntilCancel {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if f.StartContainerFunc != nil {
 		return f.StartContainerFunc(id)
 	}

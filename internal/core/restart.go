@@ -39,6 +39,11 @@ const (
 	RestartReasonHealth = "health"
 )
 
+// restartTimeout bounds one recreation by the restart manager (remove,
+// create, start — and the pull before create, which for an image already on
+// the host answers at once). A var only so tests can shorten it.
+var restartTimeout = 5 * time.Minute
+
 // ErrInvalidRestartPolicy is returned by Deploy when RestartPolicy is set to
 // anything other than "", "no", "on-failure" or "always".
 var ErrInvalidRestartPolicy = errors.New(`restart_policy must be one of "", "no", "on-failure" or "always"`)
@@ -252,6 +257,15 @@ func (s *Service) performRestart(ctx context.Context, id, reason string) {
 	lock.Lock()
 	defer lock.Unlock()
 
+	// ctx lives as long as the daemon, so without a bound a runtime call that
+	// never answers holds this component's lock for as long as it hangs —
+	// and every stop, upsert or rollback of it queues behind. It happens: a
+	// laptop sleeping with the docker VM inside it froze a recreation for ten
+	// hours. A recreation that gives up is marked failed and reconcile
+	// schedules the next one.
+	ctx, cancel := context.WithTimeout(ctx, restartTimeout)
+	defer cancel()
+
 	comp, err := s.store.GetComponent(id)
 	if err != nil {
 		return
@@ -272,9 +286,18 @@ func (s *Service) performRestart(ctx context.Context, id, reason string) {
 		}
 	}
 
+	// A recreation reuses the stored spec, so the env still carries whatever
+	// address was resolved into it at deploy time. createAndStart stamps the
+	// current advertise host; keeping the stamp would hide that the env is
+	// stale, and --stale-addr would skip a component that names an old
+	// address (it took one crash after a DHCP change to lose the flag).
+	deployedWith := comp.Status.AdvertiseHost
 	if err := s.createAndStart(ctx, comp); err != nil {
 		s.log.Error("restart manager: recreate failed", "id", id, "err", err)
 		return
+	}
+	if deployedWith != "" {
+		comp.Status.AdvertiseHost = deployedWith
 	}
 	comp.Status.LastRestartAt = time.Now()
 	comp.UpdatedAt = comp.Status.LastRestartAt
