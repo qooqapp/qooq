@@ -100,8 +100,15 @@ func (m *Monitor) runHealthCheck(ctx context.Context, containerID runtime.Contai
 	ticker := time.NewTicker(time.Duration(hc.IntervalSeconds) * time.Second)
 	defer ticker.Stop()
 
-	tracker := &healthTracker{threshold: hc.FailureThreshold}
+	tracker := &healthTracker{threshold: hc.FailureThreshold, interval: time.Duration(hc.IntervalSeconds) * time.Second}
 	for {
+		// Round(0) drops the monotonic reading: on macOS it stops while the
+		// machine sleeps, and the gap that matters here is the wall-clock one.
+		if gap, dropped := tracker.resume(time.Now().Round(0)); dropped > 0 {
+			m.log.Info("health probe resumed after a long gap (host asleep?); earlier failures no longer count",
+				"component", componentID, "container", containerID,
+				"gap", gap.Round(time.Second), "failures_dropped", dropped)
+		}
 		switch tracker.record(prober.probe(ctx)) {
 		case outcomeFailure:
 			m.log.Warn("health probe failed",
@@ -141,6 +148,26 @@ func (m *Monitor) runHealthCheck(ctx context.Context, containerID runtime.Contai
 	}
 }
 
+// overslept reports whether the time since the previous probe is far beyond
+// the interval — the host was asleep, or the daemon was frozen, in between.
+//
+// Failures on either side of such a gap are not consecutive in any sense that
+// says something about the app: one before a laptop sleeps and two in the
+// seconds after it wakes, while the docker VM's network is still coming back,
+// added up to a restart of every component on the machine. So a gap starts
+// the count over; failures after it still count, and a genuinely broken app
+// reaches the threshold a few intervals later.
+func overslept(last, now time.Time, interval time.Duration) bool {
+	if last.IsZero() {
+		return false
+	}
+	limit := 3 * interval
+	if limit < 30*time.Second {
+		limit = 30 * time.Second
+	}
+	return now.Sub(last) > limit
+}
+
 // healthTracker decides what a checker should do about each probe result.
 //
 // The rule it exists for: a probe that has never once succeeded is not evidence
@@ -163,6 +190,23 @@ type healthTracker struct {
 	// warned keeps the unreachable verdict to one report per checker: it is a
 	// standing condition, not an event that recurs every interval.
 	warned bool
+	// interval and lastProbe are for resume: a probe that comes far later
+	// than scheduled starts the failure count over.
+	interval  time.Duration
+	lastProbe time.Time
+}
+
+// resume is called just before each probe with the wall-clock time. After a
+// gap well beyond the interval (see overslept) it forgets the failures counted
+// so far, and returns the gap and how many it dropped.
+func (t *healthTracker) resume(now time.Time) (gap time.Duration, dropped int) {
+	last := t.lastProbe
+	t.lastProbe = now
+	if !overslept(last, now, t.interval) || t.failures == 0 {
+		return 0, 0
+	}
+	dropped, t.failures = t.failures, 0
+	return now.Sub(last), dropped
 }
 
 type healthOutcome int
