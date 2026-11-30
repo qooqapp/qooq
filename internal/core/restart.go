@@ -39,10 +39,10 @@ const (
 	RestartReasonHealth = "health"
 )
 
-// restartTimeout bounds one recreation by the restart manager (remove,
+// defaultRestartTimeout bounds one recreation by the restart manager (remove,
 // create, start — and the pull before create, which for an image already on
-// the host answers at once). A var only so tests can shorten it.
-var restartTimeout = 5 * time.Minute
+// the host answers at once).
+const defaultRestartTimeout = 5 * time.Minute
 
 // ErrInvalidRestartPolicy is returned by Deploy when RestartPolicy is set to
 // anything other than "", "no", "on-failure" or "always".
@@ -263,7 +263,7 @@ func (s *Service) performRestart(ctx context.Context, id, reason string) {
 	// laptop sleeping with the docker VM inside it froze a recreation for ten
 	// hours. A recreation that gives up is marked failed and reconcile
 	// schedules the next one.
-	ctx, cancel := context.WithTimeout(ctx, restartTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.restartTimeout)
 	defer cancel()
 
 	comp, err := s.store.GetComponent(id)

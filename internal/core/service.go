@@ -43,6 +43,11 @@ var ErrImageTooLarge = errors.New("the built image is larger than this server al
 // because HTTP handlers, the reconciler and (later) the events goroutine can
 // touch the same component concurrently.
 type Service struct {
+	// restartTimeout bounds one recreation by the restart manager; see
+	// performRestart. A field rather than a package var so a test can shorten
+	// it without racing restarts that other tests left scheduled.
+	restartTimeout time.Duration
+
 	rt          runtime.Runtime
 	store       Store
 	runtimeName string
@@ -93,15 +98,16 @@ type Service struct {
 // see LabelInstance).
 func NewService(rt runtime.Runtime, store Store, runtimeName, instance string, log *slog.Logger) *Service {
 	return &Service{
-		rt:           rt,
-		store:        store,
-		runtimeName:  runtimeName,
-		instance:     instance,
-		autoPortLow:  DefaultAutoPortLow,
-		autoPortHigh: DefaultAutoPortHigh,
-		log:          log,
-		locks:        make(map[string]*sync.Mutex),
-		latestStats:  make(map[string]runtime.StatSample),
+		rt:             rt,
+		store:          store,
+		runtimeName:    runtimeName,
+		instance:       instance,
+		autoPortLow:    DefaultAutoPortLow,
+		autoPortHigh:   DefaultAutoPortHigh,
+		restartTimeout: defaultRestartTimeout,
+		log:            log,
+		locks:          make(map[string]*sync.Mutex),
+		latestStats:    make(map[string]runtime.StatSample),
 	}
 }
 

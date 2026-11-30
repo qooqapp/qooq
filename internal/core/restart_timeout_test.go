@@ -13,16 +13,13 @@ import (
 // component's lock, rather than hold it for as long as the engine hangs (a
 // sleeping docker VM held one for ten hours).
 func TestRestartGivesUpOnARuntimeThatDoesNotAnswer(t *testing.T) {
-	old := restartTimeout
-	restartTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { restartTimeout = old })
-
 	rt := newFakeRuntime()
 	rt.InspectContainerFunc = func(runtime.ContainerID) (runtime.ContainerStatus, error) {
 		return runtime.ContainerStatus{}, errors.New("no such container")
 	}
 	st := newFakeStore()
 	s := newTestService(rt, st)
+	s.restartTimeout = 50 * time.Millisecond
 	comp := mustDeploy(t, s, "web")
 	rt.StartBlocksUntilCancel = true
 
