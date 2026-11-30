@@ -80,7 +80,7 @@ func TestInterfaceRank(t *testing.T) {
 	// testing from.
 	real := []string{"en0", "eth0", "enp0s3", "wlan0"}
 	tunnels := []string{"utun0", "tun0", "tap0", "wg0", "ppp0"}
-	bridges := []string{"docker0", "br-1a2b3c", "veth1234", "virbr0", "cni0"}
+	bridges := []string{"docker0", "br-1a2b3c", "veth1234", "virbr0", "cni0", "bridge100", "vmnet8"}
 
 	for _, name := range real {
 		if got := interfaceRank(name); got != 0 {
@@ -207,5 +207,33 @@ func TestStaleAddressLooksAtTheCommandToo(t *testing.T) {
 	c.Spec.Command = []string{"serve", "--public-url=http://192.168.1.51:8080"}
 	if was, _ := staleAddress(c, "192.168.1.50"); was == "" {
 		t.Error("an address named in the command was not noticed")
+	}
+}
+
+// The cases from a laptop running OrbStack: its VM network is a real-looking
+// interface with a private address, and Wi-Fi comes and goes.
+func TestPickAdvertiseHost(t *testing.T) {
+	wifi := hostCandidate{ip: "192.168.1.50", rank: 0, index: 12}
+	vmUnnamed := hostCandidate{ip: "192.168.139.3", rank: 0, index: 3} // a VM bridge whose name was not recognised
+	vm := hostCandidate{ip: "192.168.139.3", rank: 2, index: 30}
+	vpn := hostCandidate{ip: "100.64.0.7", rank: 1, index: 25}
+
+	cases := []struct {
+		name   string
+		cands  []hostCandidate
+		routed string
+		want   string
+	}{
+		{"routed NIC beats a lower-index interface the name check missed", []hostCandidate{vmUnnamed, wifi}, "192.168.1.50", "192.168.1.50"},
+		{"no route out: a recognised VM bridge is never chosen", []hostCandidate{vm}, "", ""},
+		{"no route out: a tunnel is better than a bridge", []hostCandidate{vm, vpn}, "", "100.64.0.7"},
+		{"a full-tunnel VPN carrying the route does not win over the LAN", []hostCandidate{vpn, wifi}, "100.64.0.7", "192.168.1.50"},
+		{"no routing answer falls back to ranking", []hostCandidate{vm, vpn, wifi}, "", "192.168.1.50"},
+		{"nothing at all", nil, "", ""},
+	}
+	for _, c := range cases {
+		if got := pickAdvertiseHost(c.cands, c.routed); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }

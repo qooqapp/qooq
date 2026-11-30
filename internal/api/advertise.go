@@ -33,13 +33,7 @@ func DetectAdvertiseHost() string {
 		return ""
 	}
 
-	type candidate struct {
-		ip    string
-		rank  int // lower is better
-		index int
-	}
-	var candidates []candidate
-
+	var candidates []hostCandidate
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
@@ -59,34 +53,86 @@ func DetectAdvertiseHost() string {
 			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 				continue
 			}
-			candidates = append(candidates, candidate{
+			candidates = append(candidates, hostCandidate{
 				ip:    ip.String(),
 				rank:  interfaceRank(iface.Name),
 				index: iface.Index,
 			})
 		}
 	}
-	if len(candidates) == 0 {
+	return pickAdvertiseHost(candidates, routedIPv4())
+}
+
+type hostCandidate struct {
+	ip    string
+	rank  int // see interfaceRank; lower is better
+	index int
+}
+
+// pickAdvertiseHost chooses among the host's addresses. routed is the source
+// address the kernel would use to leave this machine ("" when there is no
+// route out).
+//
+// The routed address wins when it is on a real interface: it is the one the
+// LAN sees, whatever the interface happens to be called — which matters
+// because names are only a guess (a VM network on macOS is a bridgeN that
+// looks like any NIC). A tunnel carrying the route is passed over as before:
+// a full-tunnel VPN routes everything, yet the operator is testing from the
+// LAN.
+//
+// Container and VM bridges are never chosen, not even as the last choice.
+// When they are all that is left (Wi-Fi down, a laptop half awake) their
+// address is one no other machine can open; returning "" instead keeps the
+// address published before, which is the one that works again once the
+// network is back.
+func pickAdvertiseHost(candidates []hostCandidate, routed string) string {
+	var usable []hostCandidate
+	for _, c := range candidates {
+		if routed != "" && c.ip == routed && c.rank != 1 {
+			return c.ip
+		}
+		if c.rank < 2 {
+			usable = append(usable, c)
+		}
+	}
+	if len(usable) == 0 {
 		return ""
 	}
-
 	// Within a rank, the lowest interface index is the machine's primary NIC
 	// on both Linux (eth0/enp*) and macOS (en0).
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].rank != candidates[j].rank {
-			return candidates[i].rank < candidates[j].rank
+	sort.SliceStable(usable, func(i, j int) bool {
+		if usable[i].rank != usable[j].rank {
+			return usable[i].rank < usable[j].rank
 		}
-		return candidates[i].index < candidates[j].index
+		return usable[i].index < usable[j].index
 	})
-	return candidates[0].ip
+	return usable[0].ip
+}
+
+// routedIPv4 asks the kernel which local address it would send from to reach
+// the outside. Connecting a UDP socket only consults the routing table; no
+// packet leaves. 192.0.2.1 is a documentation address (RFC 5737), so this
+// says nothing to anyone.
+func routedIPv4() string {
+	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	addr, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || addr.IP.IsLoopback() || addr.IP.IsUnspecified() {
+		return ""
+	}
+	return addr.IP.String()
 }
 
 // interfaceRank deprioritizes interfaces that have an address but are not how
 // the outside world reaches this host: container/VM bridges (whose addresses
 // only exist inside this machine) and VPN tunnels (which route to the VPN, not
-// to the LAN the operator is testing from).
+// to the LAN the operator is testing from). "bridge" is macOS: Docker
+// Desktop, OrbStack and other VMs get a bridge100-style interface there.
 func interfaceRank(name string) int {
-	for _, prefix := range []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "kube"} {
+	for _, prefix := range []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "kube", "bridge", "vmnet"} {
 		if len(name) >= len(prefix) && name[:len(prefix)] == prefix {
 			return 2
 		}
