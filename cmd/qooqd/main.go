@@ -391,6 +391,8 @@ func main() {
 	if ingressCfg != nil {
 		ing := ingress.New(svc, rt, *ingressCfg, log)
 		go ing.Run(monCtx)
+	} else {
+		ingress.StopLeftover(context.Background(), svc, log)
 	}
 
 	srv := &http.Server{
