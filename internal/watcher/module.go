@@ -24,6 +24,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	"github.com/qooqapp/qooq/internal/version"
 	"github.com/qooqapp/qooq/pkg/client"
 )
 
@@ -615,7 +616,7 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 		viper.GetInt(configBackupKeep),
 	)
 
-	m.log.Info("watcher module started")
+	m.log.Info("watcher module started", zap.String("version", version.String()))
 	return nil
 }
 

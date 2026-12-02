@@ -402,7 +402,7 @@ func main() {
 	}
 
 	go func() {
-		log.Info("qooqd listening", "addr", *listen, "data", *dataPath, "auth", token != "", "instance", instance)
+		log.Info("qooqd listening", "version", version.String(), "addr", *listen, "data", *dataPath, "auth", token != "", "instance", instance)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http server", "err", err)
 			os.Exit(1)
