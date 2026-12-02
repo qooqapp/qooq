@@ -286,3 +286,24 @@ func TestRefreshKeepsTheLANAddressWhenOnlyATunnelIsLeft(t *testing.T) {
 		t.Fatalf("LAN after tunnel: got %q, want 192.168.1.50", got)
 	}
 }
+
+// Passing over the tunnel is logged, once per gap, so the case can be seen
+// having happened.
+func TestRefreshLogsAKeptAddressOncePerGap(t *testing.T) {
+	var buf strings.Builder
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	tunnel := func() (string, bool) { return "100.64.0.7", true }
+	lan := func() (string, bool) { return "192.168.1.50", false }
+
+	a := NewAdvertiseHost("192.168.1.50")
+	a.refreshOnce(tunnel, log)
+	a.refreshOnce(tunnel, log)
+	if n := strings.Count(buf.String(), "advertise host kept"); n != 1 {
+		t.Fatalf("one gap: %d kept lines, want 1\n%s", n, buf.String())
+	}
+	a.refreshOnce(lan, log)
+	a.refreshOnce(tunnel, log)
+	if n := strings.Count(buf.String(), "advertise host kept"); n != 2 {
+		t.Fatalf("second gap: %d kept lines, want 2\n%s", n, buf.String())
+	}
+}

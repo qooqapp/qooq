@@ -272,6 +272,11 @@ func ingressEndpoints(c *core.Component, advertiseHost string, info ingress.Conf
 // replacing it with a detected address would be qooq deciding it knows better.
 type AdvertiseHost struct {
 	v atomic.Value // string
+
+	// keptOver is the tunnel address last passed over, so the line saying so
+	// is written once per gap rather than every minute. Only the Refresh
+	// goroutine touches it.
+	keptOver string
 }
 
 // NewAdvertiseHost holds host, which may be empty.
@@ -318,7 +323,17 @@ func (a *AdvertiseHost) Refresh(ctx context.Context, interval time.Duration, log
 func (a *AdvertiseHost) refreshOnce(detect func() (string, bool), log *slog.Logger) {
 	found, tunnel := detect()
 	current := a.Get()
-	if found == "" || found == current || (tunnel && current != "") {
+	if tunnel && current != "" && found != current {
+		// Logged because it is otherwise invisible: without it, an address
+		// that stayed put cannot be told from one that was never tested.
+		if found != a.keptOver {
+			log.Info("advertise host kept: only a VPN tunnel has an address", "kept", current, "tunnel", found)
+			a.keptOver = found
+		}
+		return
+	}
+	a.keptOver = ""
+	if found == "" || found == current {
 		return
 	}
 	// Worth a line at info: it explains why a URL handed out ten minutes ago
