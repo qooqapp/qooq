@@ -28,9 +28,16 @@ import (
 // pasted into browsers and curl commands, where a bare v6 literal needs
 // brackets and usually is not what the operator wanted anyway.
 func DetectAdvertiseHost() string {
+	ip, _ := detectHost()
+	return ip
+}
+
+// detectHost is DetectAdvertiseHost that also says whether the address is a
+// VPN tunnel's, which Refresh needs to tell a network change from a gap.
+func detectHost() (ip string, tunnel bool) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return ""
+		return "", false
 	}
 
 	var candidates []hostCandidate
@@ -85,18 +92,21 @@ type hostCandidate struct {
 // address is one no other machine can open; returning "" instead keeps the
 // address published before, which is the one that works again once the
 // network is back.
-func pickAdvertiseHost(candidates []hostCandidate, routed string) string {
+//
+// tunnel reports that the address chosen is a tunnel's: the last resort when
+// no real interface has an address.
+func pickAdvertiseHost(candidates []hostCandidate, routed string) (ip string, tunnel bool) {
 	var usable []hostCandidate
 	for _, c := range candidates {
 		if routed != "" && c.ip == routed && c.rank != 1 {
-			return c.ip
+			return c.ip, false
 		}
 		if c.rank < 2 {
 			usable = append(usable, c)
 		}
 	}
 	if len(usable) == 0 {
-		return ""
+		return "", false
 	}
 	// Within a rank, the lowest interface index is the machine's primary NIC
 	// on both Linux (eth0/enp*) and macOS (en0).
@@ -106,7 +116,7 @@ func pickAdvertiseHost(candidates []hostCandidate, routed string) string {
 		}
 		return usable[i].index < usable[j].index
 	})
-	return usable[0].ip
+	return usable[0].ip, usable[0].rank == 1
 }
 
 // routedIPv4 asks the kernel which local address it would send from to reach
@@ -286,6 +296,12 @@ func (a *AdvertiseHost) Set(host string) { a.v.Store(host) }
 // reconnect) says nothing about where this machine can be reached, and
 // replacing a working address with none would break every endpoint until the
 // next tick.
+//
+// A detection that finds only a VPN tunnel is ignored the same way, once
+// there is an address to keep. It is what a laptop with a VPN sees in the
+// same gaps: Wi-Fi has no address yet, the tunnel still has one, and other
+// devices on the LAN cannot open it. With no address yet (a machine reached
+// only over its VPN) the tunnel's is taken, as at boot.
 func (a *AdvertiseHost) Refresh(ctx context.Context, interval time.Duration, log *slog.Logger) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -294,17 +310,21 @@ func (a *AdvertiseHost) Refresh(ctx context.Context, interval time.Duration, log
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			found := DetectAdvertiseHost()
-			if found == "" || found == a.Get() {
-				continue
-			}
-			// Worth a line at info: it explains why a URL handed out ten
-			// minutes ago has stopped working, which otherwise looks like a
-			// fault in the app.
-			log.Info("advertise host changed", "from", a.Get(), "to", found)
-			a.Set(found)
+			a.refreshOnce(detectHost, log)
 		}
 	}
+}
+
+func (a *AdvertiseHost) refreshOnce(detect func() (string, bool), log *slog.Logger) {
+	found, tunnel := detect()
+	current := a.Get()
+	if found == "" || found == current || (tunnel && current != "") {
+		return
+	}
+	// Worth a line at info: it explains why a URL handed out ten minutes ago
+	// has stopped working, which otherwise looks like a fault in the app.
+	log.Info("advertise host changed", "from", current, "to", found)
+	a.Set(found)
 }
 
 // staleAddress reports the pair (deployed-with, now) when a component carries

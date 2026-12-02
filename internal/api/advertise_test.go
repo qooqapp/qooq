@@ -1,6 +1,8 @@
 package api
 
 import (
+	"io"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -232,8 +234,55 @@ func TestPickAdvertiseHost(t *testing.T) {
 		{"nothing at all", nil, "", ""},
 	}
 	for _, c := range cases {
-		if got := pickAdvertiseHost(c.cands, c.routed); got != c.want {
+		if got, _ := pickAdvertiseHost(c.cands, c.routed); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestPickAdvertiseHostSaysWhenItFellBackToATunnel(t *testing.T) {
+	wifi := hostCandidate{ip: "192.168.1.50", rank: 0, index: 12}
+	vpn := hostCandidate{ip: "100.64.0.7", rank: 1, index: 25}
+	if _, tunnel := pickAdvertiseHost([]hostCandidate{vpn}, "100.64.0.7"); !tunnel {
+		t.Error("only a tunnel left: tunnel = false, want true")
+	}
+	if _, tunnel := pickAdvertiseHost([]hostCandidate{vpn, wifi}, "100.64.0.7"); tunnel {
+		t.Error("LAN chosen over a routed tunnel: tunnel = true, want false")
+	}
+}
+
+// A laptop with a VPN between two networks: Wi-Fi has no address for a
+// moment and the tunnel is all that is found. The LAN address stays; a real
+// network change still goes through.
+func TestRefreshKeepsTheLANAddressWhenOnlyATunnelIsLeft(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	found := func(ip string, tunnel bool) func() (string, bool) {
+		return func() (string, bool) { return ip, tunnel }
+	}
+
+	a := NewAdvertiseHost("192.168.1.50")
+	a.refreshOnce(found("100.64.0.7", true), log)
+	if got := a.Get(); got != "192.168.1.50" {
+		t.Fatalf("tunnel only: got %q, want the LAN address kept", got)
+	}
+	a.refreshOnce(found("", false), log)
+	if got := a.Get(); got != "192.168.1.50" {
+		t.Fatalf("nothing found: got %q, want the LAN address kept", got)
+	}
+	a.refreshOnce(found("10.0.0.8", false), log)
+	if got := a.Get(); got != "10.0.0.8" {
+		t.Fatalf("new network: got %q, want 10.0.0.8", got)
+	}
+
+	// Reached only over the VPN: with nothing to keep, the tunnel is taken,
+	// and a LAN address appearing later replaces it.
+	b := NewAdvertiseHost("")
+	b.refreshOnce(found("100.64.0.7", true), log)
+	if got := b.Get(); got != "100.64.0.7" {
+		t.Fatalf("no address yet: got %q, want the tunnel's", got)
+	}
+	b.refreshOnce(found("192.168.1.50", false), log)
+	if got := b.Get(); got != "192.168.1.50" {
+		t.Fatalf("LAN after tunnel: got %q, want 192.168.1.50", got)
 	}
 }
