@@ -20,6 +20,12 @@ Report to the user in whatever language they are writing in.
 
 When unsure, use GitOps. Automatic redeployment is the main thing qooq is for.
 
+**Deploying again?** The mode was chosen the first time; keep it. If
+`$QOOQ_CLI watch get <name>` shows `deploy_mode: upload` (`MODE upload` in `watch ls`), the
+project was deployed one-shot: redeploy with `qooq deploy .` (step 5-B) and do not set up
+GitOps on top of it. Only switch when the user asks to, and say what it costs first: the
+upload target has to be removed, which removes its deployment and its data.
+
 > [!TIP]
 > **If you have `qooq_*` tools (the qooq MCP server), use them instead of shelling out**:
 > `qooq_status` / `qooq_up` for step 4, `qooq_deploy` (absolute project path) for one-shot
@@ -334,7 +340,8 @@ deployment *and its data* — a `services:` database is wiped with it. An existi
 with this name is almost always the same project being deployed again, and that needs no
 new target: run `gitops-setup.sh` again (it commits and pushes the current files), then
 go straight to step 6 with `--trigger`. Check `$QOOQ_CLI watch get <component-name>`
-first: only if its repo is a *different* project, stop and ask the user — either pick
+first: if it shows `deploy_mode: upload`, it was deployed one-shot, so go to 5-B instead
+(see "Deploying again?" above). Only if its repo is a *different* project, stop and ask the user — either pick
 another component name, or have them confirm removing the old one together with its data.
 
 ### 5-B. One-shot mode
@@ -349,6 +356,14 @@ then waits for the build. Run it again after a change to redeploy; unchanged con
 rebuilt. `--name` sets the service name (default: `app:` in qooq.yaml, else the directory).
 On failure the output ends with the build's last lines; `$QOOQ_CLI watch build-log <name>`
 has all of it.
+
+The URL it prints (`deployed: <urls>` after a build, `running at: <urls>` when nothing was
+built) is the watcher's report, not a check that the app answers. Step 6 still applies.
+
+When nothing was built, the line starting `nothing was redeployed:` says which revision is
+online. Ending in `the one already deployed` means your files are what is running. Saying
+`which failed to deploy before` means they are **not**: an older revision is serving. Read
+the reason in brackets and fix it.
 
 ### 6. Wait and verify (**not optional**)
 
