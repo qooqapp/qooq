@@ -100,8 +100,7 @@ Register it the same way as a project:
 ~/.claude/skills/qooq-deploy/scripts/gitops-setup.sh <stack-dir> <stack-name>-stack
 # output includes BARE=<bare repo path>
 
-$QOOQ_CLI stack add --name <stack-name> --repo file://<BARE> --poll 30 \
-  --watcher-addr http://127.0.0.1:7778
+$QOOQ_CLI stack add --name <stack-name> --repo file://<BARE> --poll 30
 ```
 
 Then `stack get <name>` shows each project's state, and `stack ls` shows the whole set.

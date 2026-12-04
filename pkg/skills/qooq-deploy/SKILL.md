@@ -331,9 +331,11 @@ Wire up local GitOps and register the target:
 # output includes BARE=<bare repo path>
 
 $QOOQ_CLI watch add --name <component-name> \
-  --repo file://<BARE> --component <component-name> --poll 30 \
-  --watcher-addr http://127.0.0.1:7778
+  --repo file://<BARE> --component <component-name> --poll 30
 ```
+
+Do not add `--watcher-addr`: the CLI and the scripts all read `QOOQ_WATCHER_ADDR`, so the
+target lands on the same watcher the scripts then check.
 
 If a target of that name already exists, **do not remove it.** `watch rm` deletes the
 deployment *and its data* — a `services:` database is wiped with it. An existing target

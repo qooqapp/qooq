@@ -176,7 +176,7 @@ if [ -n "$TARGET" ]; then
   BASE_GEN=-1
   if [ -n "$DO_TRIGGER" ]; then
     target_state "$TARGET"
-    [ -n "$TARGET_STATE" ] || { echo "FAIL: the watcher has no target named ${TARGET}" >&2; exit 1; }
+    [ -n "$TARGET_STATE" ] || { echo "FAIL: the watcher at ${WADDR} has no target named ${TARGET}" >&2; exit 1; }
     read -r _bs _br BASE_GEN _nc paused <<<"$TARGET_STATE"
     # A target with automatic deploys paused is never picked up by a plain
     # trigger (only an explicit rebuild gets past the pause), so waiting on one
@@ -194,6 +194,18 @@ if [ -n "$TARGET" ]; then
     echo "TRIGGERED: ${TARGET} (was generation ${BASE_GEN})"
   fi
 
+  # Checked before waiting, triggered or not: a target that is not on this
+  # watcher will never build here, and the loop below would spend its whole
+  # ten minutes finding that out. The usual cause is a target registered on
+  # another watcher than QOOQ_WATCHER_ADDR names.
+  if [ -z "$DO_TRIGGER" ]; then
+    target_state "$TARGET"
+    if [ -z "$TARGET_STATE" ]; then
+      echo "FAIL: the watcher at ${WADDR} has no target named ${TARGET}" >&2
+      echo "  was it added to a different watcher? (qooq watch ls shows what this one has)" >&2
+      exit 1
+    fi
+  fi
   echo "waiting for the build (up to 10 minutes)..."
   status=""; revision="-"; gen=0; image="-"; phase="-"; started=""; nothing=""
   for _ in $(seq 1 120); do
