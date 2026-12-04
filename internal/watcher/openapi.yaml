@@ -874,6 +874,10 @@ paths:
 
         Images built for it are NOT removed (they are shared with the rollback
         path and with anything else tagged from the same repo).
+
+        The removal holds the target's lock, so a sweep cannot redeploy the
+        component between the two steps. It waits up to 30 seconds for that
+        lock; a build holds it throughout, so during a build the answer is 423.
       operationId: deleteTarget
       parameters:
         - name: keep_component
@@ -891,6 +895,12 @@ paths:
           description: Deleted.
         '401':
           description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: A deploy of this target is in progress; retry once it finishes.
           content:
             application/json:
               schema:

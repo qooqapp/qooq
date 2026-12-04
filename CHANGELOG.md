@@ -19,6 +19,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   with a URL that works.
 - A `services:` entry with an unknown type (or unsupported `replicas`/`mode`) now fails the deploy
   before any service is created. Before, the services listed ahead of it were already running.
+- Removing a project (`qooq watch rm`) no longer races the watcher's self-healing: a check landing in
+  the middle of the removal could deploy the app again, leaving it running with no project. During a
+  build the removal now answers that a deploy is in progress.
 - Contributor docs: CONTRIBUTING, Code of Conduct, issue and pull request templates, ROADMAP.
 
 ## v0.7.6 — 2026-12-02

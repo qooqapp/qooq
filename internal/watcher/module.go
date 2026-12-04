@@ -330,6 +330,26 @@ func (w *Watcher) tryLockTarget(name string) (unlock func(), ok bool) {
 	return mu.Unlock, true
 }
 
+// lockTargetWithin is lockTarget for a request that may wait a little but
+// not for a whole build, which holds the lock throughout (up to the build
+// timeout). ok is false when the lock was not free within d or ctx ended.
+func (w *Watcher) lockTargetWithin(ctx context.Context, name string, d time.Duration) (unlock func(), ok bool) {
+	deadline := time.Now().Add(d)
+	for {
+		if unlock, ok := w.tryLockTarget(name); ok {
+			return unlock, true
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return nil, false
+		}
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
 // sshHostKey returns the SSH host key verification policy for git operations,
 // resolved from config at OnStart.
 func (m *Watcher) sshHostKey() sshHostKeyPolicy {

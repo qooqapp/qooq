@@ -408,7 +408,18 @@ func (w *Watcher) handleGetTarget(c *gin.Context) {
 // The component goes first. If the daemon cannot be reached the row survives,
 // so the project is still listed and the removal can be retried — the opposite
 // order is how the orphan appears in the first place.
+//
+// It holds the target's lock from the read to the row's deletion. Without it a
+// sweep could run between the two: it found the component gone, which is what
+// self-healing looks for, and deployed it again — leaving a component running
+// that no target owned. A sweep that takes the lock after this finds no row.
 func (w *Watcher) handleDeleteTarget(c *gin.Context) {
+	unlock, ok := w.lockTargetWithin(c.Request.Context(), c.Param("name"), deleteLockWait)
+	if !ok {
+		respondErr(c, http.StatusLocked, fmt.Errorf("a deploy of %s is in progress; remove it once that finishes", c.Param("name")))
+		return
+	}
+	defer unlock()
 	t, err := getTargetByName(w.db, c.Param("name"))
 	if err != nil {
 		if errors.Is(err, ErrTargetNotFound) {
@@ -441,6 +452,11 @@ func (w *Watcher) handleDeleteTarget(c *gin.Context) {
 	w.releaseReservation(c.Request.Context(), t)
 	c.Status(http.StatusNoContent)
 }
+
+// deleteLockWait is how long a removal waits for a sweep or build to let go
+// of the target: long enough for a sweep's check, not for a build. A var so a
+// test can shorten it.
+var deleteLockWait = 30 * time.Second
 
 // handleStopTarget and handleStartTarget act on the process, leaving everything
 // else — the target, its settings, its images — exactly where it was.
