@@ -391,7 +391,7 @@ run:
 | `.port` | `8080` | Container port |
 | `.address` | `api:8080` | **Inside the container** |
 | `.host_port` | `19000` | Port on the host |
-| `.endpoint` | `http://192.168.1.50:19000` | **Outside the container** (browser) |
+| `.endpoint` | `http://api.localhost` with ingress on (the `qooq up` default), otherwise `http://192.168.1.50:19000` | **Outside the container** (browser). It is the first of the component's `endpoints` |
 
 **qooq deliberately does not decide for you which kind to use.** Both are correct addresses of the same component, but they are not interchangeable,
 and **choosing wrong is silent**: the container is still Running, health is still green, and only the browser sees the error

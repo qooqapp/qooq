@@ -253,11 +253,15 @@ for p in web admin; do
   else
     bad "$p API_INTERNAL=${internal}，預期 http://api:80"
   fi
-  # 容器外：必須含 api 實際配到的 host port。
-  case "$public" in
-    *:"$api_port") ok "$p API_PUBLIC=$public" ;;
-    *) bad "$p API_PUBLIC=${public}，預期結尾是 :$api_port" ;;
-  esac
+  # 容器外：.endpoint 的定義就是 api 回報的第一個 endpoint。開了 ingress（`qooq up`
+  # 的預設）時那是 http://api.<ns>.localhost，沒開時是 http://<host>:<host port>——
+  # 只比對「結尾是 host port」會在預設設定下紅，而且根本沒驗到它是不是 api 的位址。
+  want=$(get api | awk '/^endpoints:/{print $2}' | tr -d ',')
+  if [ -n "$want" ] && [ "$public" = "$want" ]; then
+    ok "$p API_PUBLIC=$public"
+  else
+    bad "$p API_PUBLIC=${public}，預期 api 的第一個 endpoint ${want:-（api 沒有回報 endpoint）}"
+  fi
   # 引用出來的 port 要真的有東西在聽。位址的主機部分是 advertise host，
   # 它的正確性是 daemon 的事（而且會隨機器換網段而過期），這裡只驗 port。
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$api_port/" 2>/dev/null)
