@@ -169,7 +169,17 @@ for project in "${project_list[@]}"; do
       "$AGENT" "$project" "$run" "$secs" "$code" "${new:-none}" "${build:-none}" "${url:-none}" "$ok" "$agent_ok" >>"$OUT/results.tsv"
     echo "   ${secs}s exit=$code services=[${new:-none}] build=${build:-none} answers=$ok agent_url=$agent_ok"
 
-    for t in $new; do "$QOOQ" watch rm "$t" >/dev/null 2>&1; done
+    for t in $new; do
+      # A GitOps deploy also leaves the bare repo the agent pushed to; removing
+      # the target does not touch its source. Only one this run named is
+      # removed, never anything else in that directory.
+      repo=$("$QOOQ" watch ls 2>/dev/null | awk -v t="$t" '$1==t {for (i=1;i<=NF;i++) if ($i ~ /^file:\/\//) {print $i; exit}}')
+      "$QOOQ" watch rm "$t" >/dev/null 2>&1
+      repo_dir=${repo#file://}
+      case "$(basename "$repo_dir")" in
+        "$name".git|"$t".git) [ -d "$repo_dir" ] && rm -rf "$repo_dir" ;;
+      esac
+    done
   done
 done
 
