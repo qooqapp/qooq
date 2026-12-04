@@ -652,6 +652,21 @@ The address comes from qooqd's advertise host: when `-advertise-host` / `QOOQ_AD
 network interface (the boot log prints which one it chose). A manifest can also reference the same value with `${host}`,
 writing "the base URL for browsers" as `http://${host}:8080`, so the LAN IP need not be hard-coded into the repo.
 
+### Sharing an app outside your network: `qooq share`
+
+The addresses above work on this machine and on your local network. To show an app to someone elsewhere:
+
+```bash
+qooq share my-app            # until Ctrl-C
+qooq share my-app --for 30m  # or for a set time
+# shared: https://quiet-river-1234.trycloudflare.com
+```
+
+It uses a Cloudflare quick tunnel: no account, a random `https://….trycloudflare.com` address that changes every
+time, and it works only while the command runs. **Anyone with the address can reach the app meanwhile**, so share it
+only with people you mean to. It needs `cloudflared` (macOS: `brew install cloudflared`; other systems: Cloudflare's
+download page). An app with neither a host port nor a `<name>.localhost` address (a background worker) has nothing to share.
+
 ### `--repo` argument format
 
 The principle in one sentence: **provide a URL that "the watcher process can see"**. There are three forms:
@@ -786,6 +801,22 @@ before deploying the app**; the password is generated once and then fixed, and r
 The expanded `<app>-db` is an **ordinary component**: `qooq component ls/logs/stop/rollback` all apply to it.
 
 Runnable example: [examples/app-with-postgres/](../examples/app-with-postgres/).
+
+### Save and restore the database: `qooq snapshot`
+
+Before an AI agent runs a migration (or you do), save a copy of the database; if it goes wrong, put it back:
+
+```bash
+qooq snapshot save myapp-db                  # writes myapp-db-20250101-120000.sql in the current directory
+qooq snapshot save myapp-db before.sql       # or pick the file name
+qooq snapshot restore myapp-db before.sql    # asks once; add --yes to skip (required in scripts)
+```
+
+It works on postgres, mysql, mariadb and mongo components (the `<app>-db` that a `services:` entry creates); redis and
+anything else is rejected with a message. Credentials are read inside the container from its own environment, so the
+password never appears on your command line. `restore` **replaces** the database's current data with the snapshot.
+The file is written to a temporary name and renamed only after the dump succeeds. Needs the `docker` CLI.
+(This is a feature of the `qooq` CLI, not of the daemon.)
 
 ### Multiple projects that can reach each other
 

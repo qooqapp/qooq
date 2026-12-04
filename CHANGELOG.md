@@ -5,10 +5,18 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- CLI: `qooq snapshot save|restore` saves a postgres, mysql, mariadb or mongo component's data to a file and puts it back, so a bad migration can be undone.
 - CI now runs the end-to-end smoke tests against real Docker on every change, and the unit tests on
   macOS.
 - Docs: `${component.x.endpoint}` is the component's `<name>.localhost` address when ingress is on
   (the `qooq up` default), not its host port.
+- `qooq share <name>` (CLI) gives a running app a temporary public HTTPS address through a Cloudflare
+  quick tunnel, until Ctrl-C or `--for`.
+- Deploy skill: it no longer passes a fixed `--watcher-addr` when registering a project, so with
+  `QOOQ_WATCHER_ADDR` set it deploys to the same watcher it then checks. Its wait script fails at once
+  when the watcher has no such target, instead of waiting ten minutes.
+- `scripts/agent-eval.sh` measures how often an AI agent, asked to deploy a sample project, ends up
+  with a URL that works.
 - Contributor docs: CONTRIBUTING, Code of Conduct, issue and pull request templates, ROADMAP.
 
 ## v0.7.6 — 2026-12-02

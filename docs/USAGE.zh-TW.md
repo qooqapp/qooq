@@ -652,6 +652,21 @@ bin/qooq component get demo-web | grep endpoints
 網卡（開機 log 會印它選了哪個）。manifest 裡也可以用 `${host}` 引用同一個值，
 把「給瀏覽器用的 base URL」寫成 `http://${host}:8080`，不必把區網 IP 寫死進 repo。
 
+### 分享給網路外面的人：`qooq share`
+
+上面的位址只在這台電腦和同一個區網裡打得開。要給其他地方的人看：
+
+```bash
+qooq share my-app            # 按 Ctrl-C 才停
+qooq share my-app --for 30m  # 或指定時間
+# shared: https://quiet-river-1234.trycloudflare.com
+```
+
+它用的是 Cloudflare 的臨時通道（quick tunnel）：不用帳號，網址是隨機的 `https://….trycloudflare.com`，
+每次都不一樣，而且只在指令執行期間有效。**這段期間任何拿到網址的人都打得開這個 app**，只給你想給的人。
+需要先裝 `cloudflared`（macOS：`brew install cloudflared`；其他系統見 Cloudflare 的下載頁）。
+既沒有 host port、也沒有 `<name>.localhost` 位址的 app（例如背景 worker）沒有東西可以分享。
+
 ### `--repo` 參數格式
 
 原則一句話：**填「watcher 程序看得到」的 URL**。三種形式：
@@ -786,6 +801,21 @@ app 自動拿到 `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_DATABASE`/`DATA
 展開後的 `<app>-db` 是**普通 component**：`qooq component ls/logs/stop/rollback` 都適用。
 
 可跑範例：[examples/app-with-postgres/](../examples/app-with-postgres/)。
+
+### 存檔與還原資料庫：`qooq snapshot`
+
+讓 AI agent（或你自己）跑 migration 之前，先把資料庫存一份；弄壞了就退回去：
+
+```bash
+qooq snapshot save myapp-db                  # 在目前目錄寫出 myapp-db-20250101-120000.sql
+qooq snapshot save myapp-db before.sql       # 也可以自己指定檔名
+qooq snapshot restore myapp-db before.sql    # 會問一次；加 --yes 可跳過（在腳本裡必須加）
+```
+
+支援 postgres、mysql、mariadb、mongo 的 component（也就是 `services:` 展開出來的 `<app>-db`）；redis 與其他類型會直接回報不支援。
+帳號密碼是在容器內讀它自己的環境變數，密碼不會出現在你的指令列上。`restore` 會**用存檔取代**資料庫目前的資料。
+檔案先寫成暫存檔，dump 成功才改成正式檔名。需要有 `docker` CLI。
+（這是 `qooq` CLI 的功能，不是 daemon 的功能。）
 
 ### 多個專案互相連得到
 

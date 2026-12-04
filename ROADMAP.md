@@ -7,13 +7,10 @@ work on one of these, open an issue first so we can agree on the approach.
 
 ## Next
 
-- **Measure how well AI agents deploy.** A fixed set of sample projects, and a script that has Claude
-  Code, Codex or Cursor deploy each one and checks that the URL works. This tells us whether a change
-  to the deploy skill made things better or worse.
-- **Share an app with someone outside your network.** One command that gives a running app a
-  temporary public HTTPS address, for showing work to someone else.
-- **Snapshots of app data.** Save and restore an app's database, so a migration that goes wrong can
-  be undone.
+- **Measure how well AI agents deploy.** `scripts/agent-eval.sh` has Claude Code, Codex or Cursor
+  deploy a set of sample projects and checks for itself that each URL works. Next: publish baseline
+  numbers for each agent, and run it regularly, so a change to the deploy skill shows whether it made
+  things better or worse.
 - **Addresses that work from other devices.** With ingress on, `${component.x.endpoint}` is a
   `<name>.localhost` address, which only works on the machine itself. A frontend that uses it as its
   API address does not work from a phone on the same network.

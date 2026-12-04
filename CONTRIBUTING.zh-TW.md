@@ -49,6 +49,7 @@ QOOQ_BIN_DIR=$PWD/bin ../qooq-cli/bin/qooq up
 | `make test` | 每次。帶 `-race` 的單元測試 |
 | `make smoke` | 改到部署會經過的程式時。真的 Docker、git、HTTP，約 1 分鐘 |
 | `make smoke-multi` | 改到 watcher、port、健康檢查或 `${...}` 插值時 |
+| `scripts/agent-eval.sh` | 改到部署 skill 時：讓真的 AI agent 部署範例專案並確認網址。每個專案會用掉一個 agent session，見 `--help` |
 
 CI 四個都會跑。smoke 測試如果是自己啟動 qooq 的，結束時會關掉；但如果 7777／7778 已經有 qooq 在跑，
 它會直接沿用。想測自己 build 的版本，先把原本的 qooq 停掉。

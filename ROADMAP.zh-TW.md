@@ -6,10 +6,9 @@
 
 ## 接下來
 
-- **量 AI agent 部署得好不好。** 一組固定的範例專案，加上一支腳本，讓 Claude Code、Codex 或 Cursor
-  各自部署每個專案，並確認網址真的打得開。改了部署 skill 之後，就知道是變好還是變差。
-- **把 app 分享給網路外面的人。** 一個指令就讓跑著的 app 拿到暫時的公開 HTTPS 網址，方便給別人看。
-- **app 資料快照。** 儲存與還原 app 的資料庫，migration 出錯時可以退回去。
+- **量 AI agent 部署得好不好。** `scripts/agent-eval.sh` 會讓 Claude Code、Codex 或 Cursor 部署一組範例專案，
+  並自己確認每個網址真的打得開。接下來：公布各 agent 的基準數字並定期跑，這樣改了部署 skill 之後，
+  就知道是變好還是變差。
 - **其他裝置也打得開的位址。** 開了 ingress 之後，`${component.x.endpoint}` 是 `<name>.localhost`
   網址，只有在這台電腦上能用。前端如果拿它當 API 位址，同一個網路裡的手機就連不到。
 
