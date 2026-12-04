@@ -31,3 +31,61 @@ jobs:
       # install.sh 是唯一沒有東西 import 的產物：只有實跑才測得到它壞了。
       # 全部打本機的 stand-in server，不碰網路也不需要 docker。
       - run: make install-test
+
+  # macOS is where most people run qooq, and it has code that only compiles
+  # there (hostmem_darwin.go, the launchd half of `qooq service`, the process
+  # runtime's darwin liveness checks). Hosted macOS runners have no Docker, so
+  # this is unit tests and the installer only; the unit tests use fakes and do
+  # not need it.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make test
+      - run: make build
+      - run: make install-test
+
+  # The end-to-end checks: real Docker, real git, real HTTP, through the qooq
+  # CLI exactly as a user would run it. Unit tests cannot see a whole class of
+  # bugs here (an image that builds but does not answer, a route that never
+  # reaches the proxy, three projects stepping on each other's ports).
+  #
+  # The CLI lives in qooq-cli and builds against this checkout through
+  # `replace ../qooq`, so both are checked out side by side. qooq-cli's main is
+  # the line that pairs with this repository's main, the same pairing its
+  # release uses.
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qooq
+      - uses: actions/checkout@v5
+        with:
+          repository: qooqapp/qooq-cli
+          path: qooq-cli
+          ref: main
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: qooq/go.mod
+          cache: true
+          cache-dependency-path: |
+            qooq/go.sum
+            qooq-cli/go.sum
+      - run: make -C qooq-cli build
+      - run: make smoke
+        working-directory: qooq
+      - run: make smoke-multi
+        working-directory: qooq
+      # The scripts print what failed, but why is in the daemons' logs.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qooq-logs
+          path: ~/.qooq/*.log
+          if-no-files-found: ignore
