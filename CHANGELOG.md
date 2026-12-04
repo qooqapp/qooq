@@ -17,6 +17,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   when the watcher has no such target, instead of waiting ten minutes.
 - `scripts/agent-eval.sh` measures how often an AI agent, asked to deploy a sample project, ends up
   with a URL that works.
+- A `services:` entry with an unknown type (or unsupported `replicas`/`mode`) now fails the deploy
+  before any service is created. Before, the services listed ahead of it were already running.
 - Contributor docs: CONTRIBUTING, Code of Conduct, issue and pull request templates, ROADMAP.
 
 ## v0.7.6 — 2026-12-02

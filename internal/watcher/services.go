@@ -317,6 +317,18 @@ func (w *Watcher) applyServicesTopology(ctx context.Context, t *Target, mf *mani
 	if len(mf.Services) == 0 && len(dropped) == 0 {
 		return nil, nil, nil
 	}
+	// Every declaration is checked before anything is created (see
+	// checkServiceDecl), in name order so the error is the same every run.
+	checkOrder := make([]string, 0, len(mf.Services))
+	for name := range mf.Services {
+		checkOrder = append(checkOrder, name)
+	}
+	sort.Strings(checkOrder)
+	for _, name := range checkOrder {
+		if _, err := checkServiceDecl(mf.Services[name]); err != nil {
+			return nil, nil, fmt.Errorf("services.%s: %w", name, err)
+		}
+	}
 	var deployed []watcherclient.TopologyService
 	// What gets written to the row at any moment: what this run has resolved
 	// so far, then whatever the previous deploy recorded that this run has not
@@ -494,28 +506,43 @@ func envPrefix(name string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
 }
 
-// resolveService merges the type's defaults with the manifest's overrides and
-// the stored state, generating a password on first sight. The bool reports
-// whether the stored state changed and needs persisting.
-func (w *Watcher) resolveService(t *Target, namespace, name string, decl manifestService, state map[string]serviceState, scope *interpolationScope) (resolvedService, bool, error) {
+// checkServiceDecl is the part of a service declaration that can be judged
+// without deploying anything: the type exists and the reserved cluster knobs
+// are at values supported today. It returns the type, with "" meaning custom.
+//
+// It runs for every service before the first one is deployed, so a typo in
+// the last service fails the build before the others are created, rather
+// than after: by then they were running, with data directories, for a
+// deploy that was always going to fail.
+func checkServiceDecl(decl manifestService) (string, error) {
 	typ := decl.Type
 	if typ == "" {
 		typ = "custom"
 	}
-	def, ok := serviceDefaults[typ]
-	if !ok {
-		return resolvedService{}, false, fmt.Errorf("unknown type %q (known: %s)", typ, strings.Join(serviceTypeNames(), ", "))
+	if _, ok := serviceDefaults[typ]; !ok {
+		return "", fmt.Errorf("unknown type %q (known: %s)", typ, strings.Join(serviceTypeNames(), ", "))
 	}
-
 	// Reserved cluster knobs: accepted in the schema so a manifest can be
 	// written against the eventual shape, but refused loudly rather than
 	// silently deploying a single instance where several were asked for.
 	if decl.Replicas != 0 && decl.Replicas != 1 {
-		return resolvedService{}, false, fmt.Errorf("replicas: only 1 is supported today (got %d)", decl.Replicas)
+		return "", fmt.Errorf("replicas: only 1 is supported today (got %d)", decl.Replicas)
 	}
 	if decl.Mode != "" && decl.Mode != "single" {
-		return resolvedService{}, false, fmt.Errorf("mode %q: only \"single\" is supported today", decl.Mode)
+		return "", fmt.Errorf("mode %q: only \"single\" is supported today", decl.Mode)
 	}
+	return typ, nil
+}
+
+// resolveService merges the type's defaults with the manifest's overrides and
+// the stored state, generating a password on first sight. The bool reports
+// whether the stored state changed and needs persisting.
+func (w *Watcher) resolveService(t *Target, namespace, name string, decl manifestService, state map[string]serviceState, scope *interpolationScope) (resolvedService, bool, error) {
+	typ, err := checkServiceDecl(decl)
+	if err != nil {
+		return resolvedService{}, false, err
+	}
+	def := serviceDefaults[typ]
 
 	svc := resolvedService{
 		name:      name,

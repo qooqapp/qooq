@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/qooqapp/qooq/pkg/client"
@@ -102,5 +103,48 @@ func TestAServicePasswordSurvivesAFailedDeploy(t *testing.T) {
 	}
 	if state["db"].Password == "" {
 		t.Fatal("the password the database may already have been created with was not kept")
+	}
+}
+
+// A mistake in any service declaration fails the deploy before the daemon is
+// asked to create anything. Services are deployed in name order, so here the
+// typo sits in the last one: checked only as each was reached, "aa" and "bb"
+// were created — running, with data directories — for a deploy that could
+// never succeed.
+func TestAServiceTypoCreatesNothing(t *testing.T) {
+	var writes []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodGet {
+			mu.Lock()
+			writes = append(writes, r.Method+" "+r.URL.Path)
+			mu.Unlock()
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+
+	w := testWatcherWithDB(t)
+	w.client = client.New(srv.URL)
+	tg := &Target{Name: "app", RepoURL: "file:///x", ComponentName: "app"}
+	if err := w.db.Create(tg).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []manifestService{{Type: "mongodb"}, {Type: "postgres", Replicas: 3}, {Type: "redis", Mode: "cluster"}} {
+		writes = nil
+		mf := &manifest{Services: map[string]manifestService{
+			"aa": {Type: "postgres"}, "bb": {Type: "redis"}, "zz": bad,
+		}}
+		_, _, err := w.applyServicesTopology(context.Background(), tg, mf, "", "", newInterpolationScope(w.newSecretResolver("default")))
+		if err == nil || !strings.Contains(err.Error(), "services.zz") {
+			t.Fatalf("%+v: err = %v, want it to name services.zz", bad, err)
+		}
+		mu.Lock()
+		got := append([]string(nil), writes...)
+		mu.Unlock()
+		if len(got) != 0 {
+			t.Fatalf("%+v: the daemon was asked to %v before the mistake was reported", bad, got)
+		}
 	}
 }
