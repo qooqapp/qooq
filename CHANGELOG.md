@@ -1,0 +1,49 @@
+# Changelog
+
+What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
+The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
+
+## Unreleased
+
+- CI now runs the end-to-end smoke tests against real Docker on every change, and the unit tests on
+  macOS.
+- Docs: `${component.x.endpoint}` is the component's `<name>.localhost` address when ingress is on
+  (the `qooq up` default), not its host port.
+- Contributor docs: CONTRIBUTING, Code of Conduct, issue and pull request templates, ROADMAP.
+
+## v0.7.6 — 2026-12-02
+
+- The deploy skill redeploys a project the same way it was first deployed (upload or GitOps). Switching
+  modes removes the project along with its data, so the skill now does that only when asked, and says
+  so first.
+- `qooqd` and `qooq-watcher` log their version when they start.
+
+## v0.7.5 — 2026-12-02
+
+- Apps keep their LAN address when the network briefly drops and only a VPN tunnel (such as Tailscale)
+  has an address. Before, apps could be given the tunnel address and become unreachable from the LAN.
+  The kept address is logged once per gap.
+
+## v0.7.4 — 2026-12-01
+
+- A daemon started without `-ingress` stops the ingress proxy an earlier run left running, so it no
+  longer holds port 80.
+- The release check that a tag is on `main` now looks at all of `main`'s history, not just its latest commit.
+
+## v0.7.3 — 2026-11-30
+
+- The address apps advertise is taken from the network route out, and never from a Docker or VM
+  bridge (such as OrbStack's).
+- Apps keep the address they were deployed with across automatic restarts, and each restart has a
+  time limit.
+- Health checks no longer count failures across a sleep of the machine, so a laptop waking up does
+  not restart healthy apps.
+
+## v0.7.2 — 2026-11-27
+
+- Projects that reference each other (`${component.x...}`) deploy correctly the first time, in either
+  order.
+
+## v0.7.0 — 2026-11-26
+
+- First public release.

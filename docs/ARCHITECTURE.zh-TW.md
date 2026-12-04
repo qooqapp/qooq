@@ -85,7 +85,7 @@ pkg/blobstore      qooq 自己的大檔去哪（目前只接備份）
 pkg/skills         隨附的 agent skill（go:embed；CLI import 它而不是自帶副本）
 internal/version   git describe 注入的版本字串
 
-../qooq-cli（獨立 repo）── replace ../qooq；main 分支的 CLI 配 qooq 的 main
+../qooq-cli（獨立 repo）── go.mod 釘一個已發版的 qooq；`make workspace` 改用 ../qooq 的原始碼 build
 ```
 
 > [!IMPORTANT]
@@ -98,7 +98,7 @@ internal/version   git describe 注入的版本字串
 
 > [!NOTE]
 > **改 `pkg/client`、`pkg/watcherclient`、`pkg/buildctx` 的 wire DTO 或簽名時，
-> 要順手跑 `make -C ../qooq-cli build`**——CLI 在另一個 repo，本 repo 的 `go build ./...` 不會發現它壞了。
+> 要順手跑 `make -C ../qooq-cli workspace build`**——CLI 在另一個 repo，本 repo 的 `go build ./...` 不會發現它壞了。
 
 刻意的取捨：**同 repo 兩種寫法**。qooqd＝chi/slog/bbolt 手動 wiring；watcher＝fx +
 `weedbox.Module[P]` 泛型。不是誰寫錯了，是各自的需求不同，代價是維護者要會多套慣例。
@@ -346,6 +346,8 @@ build 與部署分開兩台時走 registry（見關鍵流程 3）。
   `git merge-base --is-ancestor $GITHUB_SHA origin/main`——**tag 不綁分支**，打在其他分支上的 `v*`
   會把未審的內容發成正式版本。
 - 版本一律注入（`internal/version` ← `git describe`）。**`-dirty` 版號證明不了裡面有什麼**。
+- qooq-cli 的 `go.mod` 釘住它所依賴的 qooq 版本，所以 CLI 的每個版本都能從 tag 重現。順序：先發 qooq，
+  再到 qooq-cli 跑 `make bump-qooq V=vX.Y.Z`，最後 tag qooq-cli。qooq-cli 的 CI 另外對 qooq 的 main build 一次，提早發現不相容。
 - `install.sh` 一支裝三個執行檔並驗 checksum；起停 `qooq up/down/status`；開機自啟 `qooq service install`。
 - **skill 有兩條安裝路徑，共用 `pkg/skills/qooq-deploy/`**：Claude Code plugin（`.claude-plugin/`）與
   `qooq skill install --agent claude|codex|cursor|agents`。
@@ -357,8 +359,8 @@ build 與部署分開兩台時走 registry（見關鍵流程 3）。
 | `make check` | vet + gofmt + **三道依賴牆** + 零 CGO + shell 全形字元 | — | ✅ |
 | `make test` | `go test -race ./...`（全 repo 共      107 個 `_test.go`） | — | ✅ |
 | `make install-test` | **真的跑 `install.sh`**，對本機 stand-in server | — | ✅ |
-| `make smoke` | 端到端：真 docker、真 git、真 HTTP，含 stop/start、pause、rm | docker | ❌（約 4 分鐘） |
-| `make smoke-multi` | **三個互相依賴的專案**：跨 component 引用、auto port、service、health | docker | ❌（約 2–3 分鐘） |
+| `make smoke` | 端到端：真 docker、真 git、真 HTTP，含 stop/start、pause、rm | docker | ✅ Linux（約 1 分鐘） |
+| `make smoke-multi` | **三個互相依賴的專案**：跨 component 引用、auto port、service、health | docker | ✅ Linux（約 2–3 分鐘） |
 | `make smoke-examples`／`smoke-templates` | 每個 `examples/`、每個內建模板真的部署／build 一遍 | docker | ❌ |
 | `make vuln` | govulncheck | — | ❌（上游無修復版的兩筆，做成 gate 只會長期紅） |
 

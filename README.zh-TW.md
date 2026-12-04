@@ -132,6 +132,11 @@ qooq config set access local         # local：只有這台電腦；lan（預設
 | [ARCHITECTURE](docs/ARCHITECTURE.zh-TW.md) | 架構和安全模型 |
 | [examples/](examples/) | 13 個可以直接跑的專案：其中四個完全不用設定，`todo-stack` 示範兩個專案一起部署 |
 
+## 參與開發
+
+歡迎回報 bug、修正程式或改善文件，請看 [CONTRIBUTING](CONTRIBUTING.zh-TW.md)。接下來的規劃在
+[ROADMAP](ROADMAP.zh-TW.md)，各版本的變更在 [CHANGELOG](CHANGELOG.md)。
+
 ## 從原始碼建置
 
 ```bash

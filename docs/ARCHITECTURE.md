@@ -85,7 +85,7 @@ pkg/blobstore      where qooq's own large files go (currently wired only to back
 pkg/skills         the bundled agent skill (go:embed; the CLI imports it rather than carrying its own copy)
 internal/version   version string injected from git describe
 
-../qooq-cli (separate repo) ── replace ../qooq; the CLI on the main branch pairs with qooq's main
+../qooq-cli (separate repo) ── go.mod pins a released qooq; `make workspace` builds it against ../qooq
 ```
 
 > [!IMPORTANT]
@@ -98,7 +98,7 @@ internal/version   version string injected from git describe
 
 > [!NOTE]
 > **When you change the wire DTOs or signatures in `pkg/client`, `pkg/watcherclient`, or `pkg/buildctx`,
-> also run `make -C ../qooq-cli build`.** The CLI lives in another repo, so this repo's `go build ./...` will not notice it breaking.
+> also run `make -C ../qooq-cli workspace build`.** The CLI lives in another repo, so this repo's `go build ./...` will not notice it breaking.
 
 A deliberate trade-off: **two coding styles in one repo**. qooqd = chi/slog/bbolt with manual wiring; the watcher = fx +
 the generic `weedbox.Module[P]`. Neither is a mistake; their needs differ, and the cost is that maintainers must know both sets of conventions.
@@ -346,6 +346,8 @@ when build and deploy are on two machines, they go through a registry (see key f
   `git merge-base --is-ancestor $GITHUB_SHA origin/main` gate: **tags are not bound to a branch**, and a `v*` pushed on another branch
   would publish unreviewed content as an official release.
 - Versions are always injected (`internal/version` ← `git describe`). **A `-dirty` version proves nothing about what is inside.**
+- qooq-cli's `go.mod` pins the qooq release it builds against, so a CLI release is reproducible from its tag. Order: release qooq,
+  then `make bump-qooq V=vX.Y.Z` in qooq-cli, then tag qooq-cli. qooq-cli's CI also builds against qooq's main to catch breakage early.
 - `install.sh` installs all three executables in one script and verifies checksums; start/stop with `qooq up/down/status`; start at boot with `qooq service install`.
 - **The skill has two install paths, sharing `pkg/skills/qooq-deploy/`**: the Claude Code plugin (`.claude-plugin/`) and
   `qooq skill install --agent claude|codex|cursor|agents`.
@@ -357,8 +359,8 @@ when build and deploy are on two machines, they go through a registry (see key f
 | `make check` | vet + gofmt + **three dependency walls** + zero CGO + shell full-width characters | none | ✅ |
 | `make test` | `go test -race ./...` (107 `_test.go` files across the repo) | none | ✅ |
 | `make install-test` | **actually runs `install.sh`** against a local stand-in server | none | ✅ |
-| `make smoke` | End to end: real docker, real git, real HTTP, including stop/start, pause, rm | docker | ❌ (about 4 minutes) |
-| `make smoke-multi` | **Three mutually dependent projects**: cross-component references, auto port, service, health | docker | ❌ (about 2-3 minutes) |
+| `make smoke` | End to end: real docker, real git, real HTTP, including stop/start, pause, rm | docker | ✅ Linux (about 1 minute) |
+| `make smoke-multi` | **Three mutually dependent projects**: cross-component references, auto port, service, health | docker | ✅ Linux (about 2-3 minutes) |
 | `make smoke-examples` / `smoke-templates` | Actually deploys/builds every `examples/` entry and every built-in template | docker | ❌ |
 | `make vuln` | govulncheck | none | ❌ (two findings have no upstream fix; making it a gate would just stay red) |
 

@@ -13,7 +13,7 @@
 
 ```bash
 # 從原始碼跑的話先 build（兩個 repo 要並排 checkout）
-make build && make -C ../qooq-cli build
+make build && make -C ../qooq-cli workspace build
 alias qooq=$(cd ../qooq-cli/bin && pwd)/qooq
 
 # 裝了 release 的話，qooq 已經在 PATH 上，跳過上面

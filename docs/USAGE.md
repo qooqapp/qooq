@@ -249,9 +249,10 @@ answering "does this build actually work". It is most valuable after an upgrade 
 ```bash
 make build   # this repo produces only the two daemons: bin/qooqd, bin/qooq-watcher
 
-# The CLI is in a separate repo (deploying the daemons does not require the CLI); it depends on this repo via replace, so check out the two side by side:
+# The CLI is in a separate repo (deploying the daemons does not require the CLI). Its go.mod pins a released qooq;
+# `make workspace` makes it build against this checkout instead, so check out the two side by side:
 git clone https://github.com/qooqapp/qooq-cli ../qooq-cli
-make -C ../qooq-cli build   # -> ../qooq-cli/bin/qooq
+make -C ../qooq-cli workspace build   # -> ../qooq-cli/bin/qooq
 ```
 
 > [!TIP]

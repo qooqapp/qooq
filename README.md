@@ -141,6 +141,11 @@ Every document is available in English and Traditional Chinese.
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | How it is built, and the security model |
 | [examples/](examples/) | 13 ready-to-run projects: four need no config at all, and `todo-stack` deploys two together |
 
+## Contributing
+
+Bug reports, fixes and docs are welcome — see [CONTRIBUTING](CONTRIBUTING.md). What is planned next is in
+[ROADMAP](ROADMAP.md), and what changed in each release is in [CHANGELOG](CHANGELOG.md).
+
 ## Building from source
 
 ```bash

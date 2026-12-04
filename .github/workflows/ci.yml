@@ -54,8 +54,8 @@ jobs:
   # bugs here (an image that builds but does not answer, a route that never
   # reaches the proxy, three projects stepping on each other's ports).
   #
-  # The CLI lives in qooq-cli and builds against this checkout through
-  # `replace ../qooq`, so both are checked out side by side. qooq-cli's main is
+  # The CLI lives in qooq-cli, so both are checked out side by side and tied
+  # together with a go.work. qooq-cli's main is
   # the line that pairs with this repository's main, the same pairing its
   # release uses.
   smoke:
@@ -77,7 +77,9 @@ jobs:
           cache-dependency-path: |
             qooq/go.sum
             qooq-cli/go.sum
-      - run: make -C qooq-cli build
+      # qooq-cli's go.mod pins a released qooq; the workspace makes it build
+      # against this checkout instead, so the smoke tests cover this change.
+      - run: make -C qooq-cli workspace build
       - run: make smoke
         working-directory: qooq
       - run: make smoke-multi

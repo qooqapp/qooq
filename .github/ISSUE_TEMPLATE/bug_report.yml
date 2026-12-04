@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work the way the docs say it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The smallest project or steps that show it. A `qooq.yaml` helps a lot.
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: |
+        The error, and what these print (remove anything secret first):
+        `qooq watch ls`, `qooq watch build-log <name>`, `qooq watch logs <name>`.
+        Daemon logs are in `~/.qooq/qooqd.log` and `~/.qooq/qooq-watcher.log`.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `qooq --version` and `qooqd -version`
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Machine
+      description: OS and architecture, and which Docker (Docker Desktop, OrbStack, Colima, Docker Engine)
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Deployed through an AI agent?
+      options: ["No, the qooq CLI", "Claude Code", "Codex", "Cursor", "Other / MCP"]

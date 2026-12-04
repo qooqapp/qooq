@@ -249,9 +249,10 @@ make smoke      # 約 1 分鐘
 ```bash
 make build   # 本 repo 只出兩個 daemon：bin/qooqd、bin/qooq-watcher
 
-# CLI 在獨立 repo（部署 daemon 不用帶 CLI）；它以 replace 依賴本 repo，要並排 checkout：
+# CLI 在獨立 repo（部署 daemon 不用帶 CLI）。它的 go.mod 釘一個已發版的 qooq；
+# `make workspace` 讓它改用本 repo 的原始碼 build，所以要並排 checkout：
 git clone https://github.com/qooqapp/qooq-cli ../qooq-cli
-make -C ../qooq-cli build   # -> ../qooq-cli/bin/qooq
+make -C ../qooq-cli workspace build   # -> ../qooq-cli/bin/qooq
 ```
 
 > [!TIP]

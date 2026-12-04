@@ -13,7 +13,7 @@ English | [繁體中文](WALKTHROUGH.zh-TW.md)
 
 ```bash
 # If running from source, build first (the two repos must be checked out side by side)
-make build && make -C ../qooq-cli build
+make build && make -C ../qooq-cli workspace build
 alias qooq=$(cd ../qooq-cli/bin && pwd)/qooq
 
 # If you installed a release, qooq is already on your PATH; skip the above
