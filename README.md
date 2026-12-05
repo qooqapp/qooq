@@ -36,7 +36,8 @@ leaves it.
 ## Requirements
 
 - macOS or Linux (amd64 / arm64)
-- Docker (Docker Desktop, OrbStack, Colima or Docker Engine), with `docker ps` working
+- Docker (Docker Desktop, OrbStack, Colima or Docker Engine), with `docker ps` working — or Podman, with
+  `podman ps` working (on Linux, also `systemctl --user enable --now podman.socket`)
 - Windows: use WSL2, and run your AI agent inside WSL2 too (the deploy skill's scripts are bash)
 
 ## Quick start

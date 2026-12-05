@@ -31,7 +31,8 @@ qooq 會判斷專案類型、建置、用容器跑起來、確認網址真的打
 ## 系統需求
 
 - macOS 或 Linux（amd64／arm64）
-- Docker（Docker Desktop、OrbStack、Colima 或 Docker Engine），`docker ps` 要能正常執行
+- Docker（Docker Desktop、OrbStack、Colima 或 Docker Engine），`docker ps` 要能正常執行；或 Podman，
+  `podman ps` 要能正常執行（Linux 上還要 `systemctl --user enable --now podman.socket`）
 - Windows：請用 WSL2，AI agent 也要在 WSL2 裡執行（部署 skill 的腳本是 bash）
 
 ## 快速開始

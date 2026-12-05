@@ -5,6 +5,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Podman: qooq runs on Podman as well as Docker. qooqd and qooq-watcher reach it through its
+  Docker-compatible API; `qooq up` finds Podman's socket by itself when `docker` is not installed.
+  Every example is deployed on rootless Podman in CI.
 - Releases are signed: every archive has a GitHub build provenance attestation and an SPDX SBOM. See "Verifying a release" in SECURITY.md.
 
 ## v0.7.7 — 2026-12-05

@@ -144,6 +144,47 @@ jobs:
           path: ~/.qooq/*.log
           if-no-files-found: ignore
 
+  # The same examples on Podman instead of Docker. qooqd talks to Podman
+  # through its Docker-compatible API, so this is what catches the places
+  # where "compatible" is not quite the same (build output, events, networks).
+  # Rootless, as most Podman users run it.
+  podman:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qooq
+      - uses: actions/checkout@v5
+        with:
+          repository: qooqapp/qooq-cli
+          path: qooq-cli
+          ref: main
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: qooq/go.mod
+          cache: true
+          cache-dependency-path: |
+            qooq/go.sum
+            qooq-cli/go.sum
+      - run: make -C qooq-cli workspace build
+      - name: start podman's API socket
+        run: |
+          podman --version
+          podman system service --time=0 "unix://$RUNNER_TEMP/podman.sock" &
+          for _ in $(seq 1 30); do [ -S "$RUNNER_TEMP/podman.sock" ] && break; sleep 1; done
+          echo "DOCKER_HOST=unix://$RUNNER_TEMP/podman.sock" >> "$GITHUB_ENV"
+      # The docker CLI the scripts call reaches Podman too, through DOCKER_HOST.
+      - run: docker info --format '{{.ServerVersion}} {{.OperatingSystem}}'
+      - run: make smoke-examples
+        working-directory: qooq
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qooq-logs-podman
+          path: ~/.qooq/*.log
+          if-no-files-found: ignore
+
   # The previous release deploys a project with a database, then this
   # checkout starts on the same data: the project, its containers and the
   # rows in its database have to survive. Every release is an upgrade for

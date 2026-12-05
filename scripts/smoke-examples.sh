@@ -41,10 +41,12 @@ cleanup() {
     done
     info "移除 target 與 component（含 services 建出來的）"
   fi
-  # 這批 image 都帶 qooq.built，但只砍這次自己建的那些 tag。
+  # 這批 image 都帶 qooq.built，但只砍這次自己建的那些 tag。image 名字帶 namespace
+  # （smokeex-<範例>，不是 <範例>）；以前用範例名去找，一個都沒刪到。Podman 會在前面
+  # 補 docker.io/library/，所以比對結尾而不是整個名字。
   for name in "${DEPLOYED[@]:-}"; do
     [ -z "$name" ] && continue
-    for ref in $(docker images "$name" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null); do
+    for ref in $(docker images --filter label=qooq.built --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E "(^|/)${NS}-${name}:"); do
       docker rmi -f "$ref" >/dev/null 2>&1
     done
   done

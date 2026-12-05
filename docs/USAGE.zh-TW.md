@@ -219,7 +219,7 @@ qooq service uninstall       # 移掉服務；資料與容器都不動
 
 - **unit 是生出來的，不是抄的**：內容來自 `qooq up` 同一份 daemon 定義，所以 flag 改了不會
   有兩份說法。
-- **`DOCKER_HOST` 會烘進去**：OrbStack／Colima／Rancher Desktop 把 socket 放在非標準路徑並
+- **`DOCKER_HOST` 會烘進去**：OrbStack／Colima／Rancher Desktop／Podman 把 socket 放在非標準路徑並
   記在 docker *context* 裡，而 daemon 讀的是 `DOCKER_HOST`。終端機裡 `qooq up` 每次都重新
   解析，開機時沒有人可以問——所以安裝當下解析一次寫死。**裝的時候讓 docker 是開著的**，
   否則會退回預設 socket 並印一行提醒。
@@ -1056,9 +1056,10 @@ qooqd 標記身分，容器會多打一個 `qooq.instance=NAME` label。不同 i
 
 - **Windows 原生的 Claude Code／Cursor 用不了 skill？** → skill 的腳本是 bash，要在 WSL2 裡跑 agent
   （qooq 本身也只支援在 WSL2 裡跑，`install.sh` 會擋下 Git Bash／MSYS2 並說明）。
-- **Docker Desktop 上健康檢查一直失敗？** → Docker Desktop 的容器在 VM 裡，從主機打不到容器 IP。
+- **Docker Desktop 或 Podman 上健康檢查一直失敗？** → Docker Desktop 的容器在 VM 裡，rootless Podman（Mac 與 Linux）
+  把容器放在自己的網路裡，兩者都從主機打不到容器 IP。
   `qooq deploy .` 與 skill 都會發布 port（`auto:`），健康檢查走 `127.0.0.1`，不受影響；只有沒有對外
-  port 的服務（例如背景 worker）在 Docker Desktop 上要改用 `health.exec`。OrbStack 與 Linux 沒有這個問題。
+  port 的服務（例如背景 worker）在這兩者上要改用 `health.exec`。OrbStack 與 Linux 上的 Docker 沒有這個問題。
 
 - **daemon 起不來：`open bbolt qooq.db: timeout`** → 有舊 qooqd 還握著鎖：
   `lsof -i :7777 -sTCP:LISTEN -t | xargs kill`（watcher 是 :7778）。

@@ -219,7 +219,7 @@ qooq service uninstall       # remove the service; data and containers are untou
 
 - **The unit is generated, not copied**: its content comes from the same daemon definition as `qooq up`, so changing a flag does not
   leave two versions of the story.
-- **`DOCKER_HOST` is baked in**: OrbStack / Colima / Rancher Desktop put the socket at a non-standard path and
+- **`DOCKER_HOST` is baked in**: OrbStack / Colima / Rancher Desktop / Podman put the socket at a non-standard path and
   record it in a docker *context*, while the daemon reads `DOCKER_HOST`. In a terminal, `qooq up` re-resolves it every time;
   at boot there is nobody to ask — so it is resolved once at install time and frozen. **Keep docker running while you install**,
   otherwise it falls back to the default socket and prints a warning.
@@ -1056,9 +1056,10 @@ empty string) is the old single-instance behavior, which suits most setups that 
 
 - **Native Windows Claude Code / Cursor cannot use the skill?** → The skill's scripts are bash, so run the agent inside WSL2
   (qooq itself is also only supported inside WSL2; `install.sh` blocks Git Bash / MSYS2 and explains why).
-- **Health checks keep failing on Docker Desktop?** → Containers on Docker Desktop live inside a VM, and the container IP is unreachable from the host.
+- **Health checks keep failing on Docker Desktop or Podman?** → Containers on Docker Desktop live inside a VM, and rootless Podman (on a Mac and on
+  Linux) keeps them in a network of their own; either way the container IP is unreachable from the host.
   Both `qooq deploy .` and the skill publish ports (`auto:`), and health checks go through `127.0.0.1`, so they are unaffected; only services with no published
-  port (for example background workers) need `health.exec` on Docker Desktop. OrbStack and Linux do not have this problem.
+  port (for example background workers) need `health.exec` there. OrbStack and Docker on Linux do not have this problem.
 
 - **The daemon will not start: `open bbolt qooq.db: timeout`** → An old qooqd is still holding the lock:
   `lsof -i :7777 -sTCP:LISTEN -t | xargs kill` (the watcher is :7778).
