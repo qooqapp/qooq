@@ -5,6 +5,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+## v0.7.7 — 2026-12-05
+
 - CLI: `qooq snapshot save|restore` saves a postgres, mysql, mariadb or mongo component's data to a file and puts it back, so a bad migration can be undone.
 - CI now runs the end-to-end smoke tests against real Docker on every change, and the unit tests on
   macOS.
