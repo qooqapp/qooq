@@ -123,7 +123,7 @@ build:
 | 欄位 | 型別 | 必填 | 可填的值 / 說明 |
 |---|---|---|---|
 | `build.dockerfile` | 相對路徑 | | Dockerfile 位置，預設 `Dockerfile`。與 `template` 互斥 |
-| `build.template` | string | | 內建模板名：`static-nginx` / `go` / `node` / `python` / `go-react` / `rust` / `php` / `ruby` / `java` / `dotnet` / `bun`（見「內建 Dockerfile 模板」一節）。repo 可不放 Dockerfile。與 `dockerfile` 互斥（同時設定報錯） |
+| `build.template` | string | | 內建模板名：`static-nginx` / `go` / `node` / `python` / `go-react` / `rust` / `php` / `ruby` / `java` / `gradle` / `dotnet` / `bun`（見「內建 Dockerfile 模板」一節）。repo 可不放 Dockerfile。與 `dockerfile` 互斥（同時設定報錯） |
 | `build.template_vars` | map | | 覆蓋模板的預設變數（見「內建 Dockerfile 模板」各模板表） |
 | `build.context` | 相對路徑 | | build context 子目錄，預設 repo 根（monorepo 用） |
 | `build.command` | []string | | **process runtime 專用**：在 clone 目錄跑的建置指令，例 `["go","build","-o","bin/app","."]`；不寫＝不建置 |
@@ -814,7 +814,8 @@ exec 探測沒有這個寬限——`docker exec` 一定進得去，探不到就�
 | `rust` | multi-stage `cargo build --release` → debian slim | `rust_version`(`1.83`)、`debian_tag`(`bookworm`)、`port`(`8080`)、`locked`(`1`)、`bin_name`(空＝自動找唯一的執行檔)、`build_deps`(空)、`runtime_deps`(空) |
 | `php` | `php:apache`，**docroot 指到 `public/`** | `php_version`(`8.3`)、`docroot`(`public`)、`php_extensions`(`pdo_mysql zip intl opcache`)、`composer_version`(`2`)、`composer_flags`(`--no-dev --optimize-autoloader …`)。**port 固定 80**（apache） |
 | `ruby` | `ruby:slim` bundle install + rackup | `ruby_version`(`3.3`)、`start_cmd`(`bundle exec rackup --host 0.0.0.0 --port 3000`)、`bundle_without`(`development test`)、`port`(`3000`)、`build_cmd`(空)、`runtime_deps`(空) |
-| `java` | maven package → temurin JRE 跑 jar | `maven_tag`(`3.9-eclipse-temurin-21`)、`jre_version`(`21`)、`port`(`8080`)。**只支援 Maven**；Gradle 專案偵測得出來但要自備 Dockerfile |
+| `java` | maven package → temurin JRE 跑 jar | `maven_tag`(`3.9-eclipse-temurin-21`)、`jre_version`(`21`)、`port`(`8080`)。Maven 專案用；Gradle 專案用 `gradle` |
+| `gradle` | gradle build（repo 有 wrapper 就用它）→ temurin JRE 跑 jar | `gradle_tag`(`8-jdk21`)、`jre_version`(`21`)、`port`(`8080`)、`build_task`(`assemble`；Ktor 改 `buildFatJar`)、`jar_dir`(`build/libs`；多專案 build 寫 `app/build/libs`)。有 `-all` fat jar 就用它；Spring Boot 的 `-plain` jar 會跳過 |
 | `dotnet` | SDK publish → aspnet runtime | `dotnet_version`(`8.0`)、`port`(`8080`)、`project`(空＝這個目錄) |
 | `bun` | `oven/bun` install（+ 可選 build）+ start | `bun_version`(`1`)、`start_cmd`(`bun run index.ts`)、`build_cmd`(空)、`frozen`(`1`)、`port`(`3000`) |
 

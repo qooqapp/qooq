@@ -26,7 +26,6 @@
 
 | 形狀 | 現在的答案 | 還缺什麼 |
 |---|---|---|
-| Gradle 專案（`build.gradle`） | `java-gradle`，要自備 Dockerfile | `java` 模板只支援 Maven：它的依賴快取那一步和 `target/*.jar` 都是 Maven 特有的，照猜一份 Gradle 版會產生一個看起來對、建不起來的 Dockerfile |
 | `pnpm-monorepo` | `monorepo`，要自備 Dockerfile 或指定子目錄 | 這是**刻意的**——workspace 根不是一個 app，沒有正確答案可以給 |
 
 **已經修掉的（留紀錄，因為它們是同一個根因）：**
@@ -37,6 +36,7 @@
 | pnpm workspace 根 → `static-frontend` | `monorepo`，列出 `apps/web, packages/ui` 讓人挑 |
 | Django → `uvicorn main:app`（一定開不起來） | `python-django`，requirements 有 gunicorn 就用 `gunicorn <專案>.wsgi:application`，沒有就退回 `manage.py runserver` 並說那是開發伺服器 |
 | Rust / Ruby / Java / .NET → `unknown` | 各自有模板了（`rust`/`ruby`/`java`/`dotnet`） |
+| Gradle 專案 → `java-gradle`，要自備 Dockerfile | `gradle` 模板（有 wrapper 用 wrapper；`build/libs` 裡挑 `-all` 或非 `-plain` 的 jar） |
 | bun 專案 → `node` 模板跑 `npm start`（node 映像檔裡沒有 bun） | `bun` 模板，`oven/bun` 基底 |
 
 根因是**偵測看到 `package.json` 就往 Node 走，不回頭看旁邊有沒有更強的訊號**。

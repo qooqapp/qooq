@@ -174,13 +174,9 @@ var backendMarkers = []backendMarker{
 		note: "Gemfile: a Ruby project"},
 	{kind: "java-maven", all: []string{"pom.xml"}, template: "java", port: "8080",
 		note: "pom.xml: a Maven project"},
-	// Gradle has no template: the maven template's dependency-cache step and
-	// its target/*.jar are both Maven-specific, and guessing at the Gradle
-	// equivalents would produce a Dockerfile that looks right and does not
-	// build. Naming the project type is still worth more than "unknown".
-	{kind: "java-gradle", all: []string{"build.gradle"},
+	{kind: "java-gradle", all: []string{"build.gradle"}, template: "gradle", port: "8080",
 		note: "build.gradle: a Gradle project"},
-	{kind: "java-gradle", all: []string{"build.gradle.kts"},
+	{kind: "java-gradle", all: []string{"build.gradle.kts"}, template: "gradle", port: "8080",
 		note: "build.gradle.kts: a Gradle project"},
 	{kind: "rust", all: []string{"Cargo.toml"}, template: "rust", port: "8080",
 		note: "Cargo.toml: a Rust project"},

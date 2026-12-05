@@ -129,7 +129,7 @@ Default when omitted: build using the `Dockerfile` at the repo root.
 | Field | Type | Required | Allowed values / description |
 |---|---|---|---|
 | `build.dockerfile` | relative path | | Dockerfile location, default `Dockerfile`. Mutually exclusive with `template` |
-| `build.template` | string | | Built-in template name: `static-nginx` / `go` / `node` / `python` / `go-react` / `rust` / `php` / `ruby` / `java` / `dotnet` / `bun` (see the "Built-in Dockerfile Templates" section). The repo does not need a Dockerfile. Mutually exclusive with `dockerfile` (setting both is an error) |
+| `build.template` | string | | Built-in template name: `static-nginx` / `go` / `node` / `python` / `go-react` / `rust` / `php` / `ruby` / `java` / `gradle` / `dotnet` / `bun` (see the "Built-in Dockerfile Templates" section). The repo does not need a Dockerfile. Mutually exclusive with `dockerfile` (setting both is an error) |
 | `build.template_vars` | map | | Override the template's default variables (see each template's table in "Built-in Dockerfile Templates") |
 | `build.context` | relative path | | Build context subdirectory, default repo root (for monorepos) |
 | `build.command` | []string | | **process runtime only**: the build command run in the clone directory, e.g. `["go","build","-o","bin/app","."]`; omitted = no build |
@@ -819,7 +819,8 @@ When `build.template` is specified, the watcher renders `Dockerfile.qooq-generat
 | `rust` | Multi-stage `cargo build --release` → debian slim | `rust_version` (`1.83`), `debian_tag` (`bookworm`), `port` (`8080`), `locked` (`1`), `bin_name` (empty = automatically find the only executable), `build_deps` (empty), `runtime_deps` (empty) |
 | `php` | `php:apache`, **docroot pointed at `public/`** | `php_version` (`8.3`), `docroot` (`public`), `php_extensions` (`pdo_mysql zip intl opcache`), `composer_version` (`2`), `composer_flags` (`--no-dev --optimize-autoloader …`). **Port is fixed at 80** (apache) |
 | `ruby` | `ruby:slim` bundle install + rackup | `ruby_version` (`3.3`), `start_cmd` (`bundle exec rackup --host 0.0.0.0 --port 3000`), `bundle_without` (`development test`), `port` (`3000`), `build_cmd` (empty), `runtime_deps` (empty) |
-| `java` | maven package → temurin JRE runs the jar | `maven_tag` (`3.9-eclipse-temurin-21`), `jre_version` (`21`), `port` (`8080`). **Maven only**; Gradle projects can be detected but need their own Dockerfile |
+| `java` | maven package → temurin JRE runs the jar | `maven_tag` (`3.9-eclipse-temurin-21`), `jre_version` (`21`), `port` (`8080`). Maven; Gradle projects use `gradle` |
+| `gradle` | gradle build (the repo's wrapper when it has one) → temurin JRE runs the jar | `gradle_tag` (`8-jdk21`), `jre_version` (`21`), `port` (`8080`), `build_task` (`assemble`; e.g. `buildFatJar` for Ktor), `jar_dir` (`build/libs`; `app/build/libs` for a multi-project build). A `-all` fat jar is preferred; Spring Boot's `-plain` jar is skipped |
 | `dotnet` | SDK publish → aspnet runtime | `dotnet_version` (`8.0`), `port` (`8080`), `project` (empty = this directory) |
 | `bun` | `oven/bun` install (+ optional build) + start | `bun_version` (`1`), `start_cmd` (`bun run index.ts`), `build_cmd` (empty), `frozen` (`1`), `port` (`3000`) |
 

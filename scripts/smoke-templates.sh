@@ -34,7 +34,7 @@ trap cleanup EXIT
 
 docker info >/dev/null 2>&1 || { bad "docker 沒在跑"; exit 1; }
 
-ALL=(rust php ruby java dotnet bun go node python static-nginx)
+ALL=(rust php ruby java gradle dotnet bun go node python static-nginx)
 TEMPLATES=("$@")
 [ ${#TEMPLATES[@]} -eq 0 ] && TEMPLATES=("${ALL[@]}")
 
@@ -130,6 +130,35 @@ public class App {
     }
 }
 EOF
+      ;;
+    gradle)
+      # No wrapper and no plugins beyond java: the image's own gradle builds it,
+      # and the jar has a Main-Class so java -jar runs it.
+      cat > "$d/build.gradle" <<'EOF2'
+plugins { id 'java' }
+jar { manifest { attributes 'Main-Class': 'qooq.App' } }
+EOF2
+      echo "rootProject.name = 'tmplsmoke'" > "$d/settings.gradle"
+      mkdir -p "$d/src/main/java/qooq"
+      cat > "$d/src/main/java/qooq/App.java" <<'EOF2'
+package qooq;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+
+public class App {
+    public static void main(String[] args) throws Exception {
+        HttpServer s = HttpServer.create(new InetSocketAddress(8080), 0);
+        s.createContext("/", ex -> {
+            byte[] b = "ok".getBytes();
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        s.start();
+    }
+}
+EOF2
       ;;
     dotnet)
       cat > "$d/tmplsmoke.csproj" <<'EOF'

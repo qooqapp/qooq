@@ -1,0 +1,24 @@
+FROM gradle:{{.gradle_tag}} AS build
+WORKDIR /src
+# No separate dependency layer as the maven template has: a Gradle build script
+# can read anything in the repo (a version catalog, buildSrc/, subprojects named
+# in settings), so copying only the build files first breaks real builds.
+COPY . .
+# A repo carrying the Gradle wrapper pins the Gradle version it was written for,
+# and a script for one major version often fails on the next; use it when the
+# wrapper jar is committed. Without it, the image's own gradle runs.
+RUN if [ -f gradle/wrapper/gradle-wrapper.jar ]; then sh ./gradlew --no-daemon -q {{.build_task}}; \
+    else gradle --no-daemon -q {{.build_task}}; fi
+
+FROM eclipse-temurin:{{.jre_version}}-jre
+WORKDIR /app
+# The jar name carries the version, so it is matched rather than named. Spring
+# Boot also leaves a "-plain" jar without dependencies beside the runnable one,
+# and a shadow/Ktor fat jar ends in "-all"; that one wins when it is there.
+COPY --from=build /src/{{.jar_dir}}/ /tmp/jars/
+RUN jar=$(ls /tmp/jars/*-all.jar 2>/dev/null | head -1); \
+    [ -n "$jar" ] || jar=$(ls /tmp/jars/*.jar 2>/dev/null | grep -v -e '-plain\.jar$' -e '-sources\.jar$' -e '-javadoc\.jar$' | head -1); \
+    [ -n "$jar" ] || { echo "no runnable jar in {{.jar_dir}} — set build.template_vars.jar_dir" >&2; exit 1; }; \
+    cp "$jar" /app/app.jar && rm -rf /tmp/jars
+EXPOSE {{.port}}
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

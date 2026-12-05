@@ -5,6 +5,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Gradle projects deploy without a Dockerfile: a new `gradle` build template, picked automatically for
+  a repo with `build.gradle` or `build.gradle.kts`. It uses the repo's Gradle wrapper when one is
+  committed.
 - Ingress: an app's address works again as soon as it starts, instead of up to 5 seconds later. A
   quick stop and start could also leave a started app answering with an empty page for a few seconds:
   a routing pass that read the app as stopped removed its route just after it came back.

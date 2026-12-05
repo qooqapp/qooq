@@ -105,6 +105,19 @@ var templateDefaults = map[string]map[string]string{
 		"jre_version": "21",
 		"port":        "8080",
 	},
+	"gradle": {
+		// The gradle image carries its own JDK; jre_version is only the
+		// runtime stage. A committed wrapper overrides the image's gradle.
+		"gradle_tag":  "8-jdk21",
+		"jre_version": "21",
+		"port":        "8080",
+		// assemble builds every jar without running the tests. A Ktor project
+		// wanting its fat jar sets buildFatJar (or shadowJar) here.
+		"build_task": "assemble",
+		// Where the jars land; a multi-project build names its app's, e.g.
+		// app/build/libs.
+		"jar_dir": "build/libs",
+	},
 	"dotnet": {
 		"dotnet_version": "8.0",
 		"port":           "8080",
