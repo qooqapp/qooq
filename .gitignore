@@ -50,3 +50,7 @@ dist/
 CLAUDE.md
 .claude/
 /eval-results/
+
+# make cover
+coverage.out
+coverage.txt

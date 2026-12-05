@@ -361,7 +361,12 @@ when build and deploy are on two machines, they go through a registry (see key f
 | `make install-test` | **actually runs `install.sh`** against a local stand-in server | none | ✅ |
 | `make smoke` | End to end: real docker, real git, real HTTP, including stop/start, pause, rm | docker | ✅ Linux (about 1 minute) |
 | `make smoke-multi` | **Three mutually dependent projects**: cross-component references, auto port, service, health | docker | ✅ Linux (about 2-3 minutes) |
-| `make smoke-examples` / `smoke-templates` | Actually deploys/builds every `examples/` entry and every built-in template | docker | ❌ |
+| `make smoke-examples` | Deploys every `examples/` entry at once and opens each over HTTP | docker | ✅ Linux |
+| `make smoke-templates` | Builds and runs every built-in template | docker | ❌ |
+| `make upgrade-test` | The previous release deploys a project with a database; this checkout starts on the same data | docker | ✅ Linux |
+| `make lint` | golangci-lint (`.golangci.yml`), version pinned | none | ✅ |
+| `make cover` | `make test` with coverage; per-package numbers on the CI run's summary page, no threshold | none | ✅ |
+| `make fuzz` | Fuzzes upload extraction, `qooq.yaml` parsing and `${...}` expansion (`make test` runs their seeds) | none | seeds only |
 | `make vuln` | govulncheck | none | ❌ (two findings have no upstream fix; making it a gate would just stay red) |
 
 > [!NOTE]

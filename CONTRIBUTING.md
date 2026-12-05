@@ -50,9 +50,12 @@ QOOQ_BIN_DIR=$PWD/bin ../qooq-cli/bin/qooq up
 | `make test` | Always. Unit tests with `-race` |
 | `make smoke` | When you change anything a deploy goes through. Real Docker, git and HTTP, about 1 minute |
 | `make smoke-multi` | When you touch the watcher, ports, health checks or `${...}` interpolation |
+| `make lint` | Always. golangci-lint, with the settings in `.golangci.yml` |
+| `make upgrade-test` | When you change anything stored (the databases, labels, file layout): the previous release's data has to keep working |
+| `make fuzz` | When you change how uploads, `qooq.yaml` or `${...}` are read |
 | `scripts/agent-eval.sh` | When you change the deploy skill: has a real AI agent deploy sample projects and checks the URLs. Costs one agent session per project; see `--help` |
 
-CI runs all four. The smoke tests stop qooq if they started it, but they reuse one that is already
+CI runs all of them except the agent eval (and fuzz runs only its seeds). The smoke tests stop qooq if they started it, but they reuse one that is already
 running on ports 7777/7778, so stop your own qooq first if you want them to test your build.
 
 A test for a fix should fail without the fix. If the fix is "call this helper from here", test

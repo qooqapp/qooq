@@ -49,9 +49,12 @@ QOOQ_BIN_DIR=$PWD/bin ../qooq-cli/bin/qooq up
 | `make test` | 每次。帶 `-race` 的單元測試 |
 | `make smoke` | 改到部署會經過的程式時。真的 Docker、git、HTTP，約 1 分鐘 |
 | `make smoke-multi` | 改到 watcher、port、健康檢查或 `${...}` 插值時 |
+| `make lint` | 每次。golangci-lint，設定在 `.golangci.yml` |
+| `make upgrade-test` | 改到會被存下來的東西時（資料庫、label、檔案位置）：上一個版本的資料必須繼續能用 |
+| `make fuzz` | 改到上傳、`qooq.yaml` 或 `${...}` 的讀取方式時 |
 | `scripts/agent-eval.sh` | 改到部署 skill 時：讓真的 AI agent 部署範例專案並確認網址。每個專案會用掉一個 agent session，見 `--help` |
 
-CI 四個都會跑。smoke 測試如果是自己啟動 qooq 的，結束時會關掉；但如果 7777／7778 已經有 qooq 在跑，
+除了 agent 評測，CI 全部都會跑（fuzz 只跑種子輸入）。smoke 測試如果是自己啟動 qooq 的，結束時會關掉；但如果 7777／7778 已經有 qooq 在跑，
 它會直接沿用。想測自己 build 的版本，先把原本的 qooq 停掉。
 
 修 bug 的測試，在拿掉修正後應該要失敗。如果修法是「在某處呼叫某個 helper」，測試要走那個呼叫點，不能只測 helper。

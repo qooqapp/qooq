@@ -90,6 +90,25 @@ smoke-templates:
 shapes-real:
 	@bash scripts/shapes-real.sh
 
+## lint: golangci-lint（設定在 .golangci.yml）。版本釘住：新版常加新規則，不釘的話 CI 會在沒人改程式時突然紅
+GOLANGCI_LINT_VERSION ?= v2.15.0
+.PHONY: lint
+lint:
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run --timeout 10m ./...
+
+## cover: make test 加上覆蓋率；每個 package 的數字寫到 coverage.txt，總計印在最後
+## 不設門檻：數字是用來看哪裡沒測到，不是用來擋 PR 的（擋了就會有人為了數字寫空測試）
+.PHONY: cover
+cover:
+	go test -race -coverprofile=coverage.out -covermode=atomic ./...
+	@go tool cover -func=coverage.out > coverage.txt
+	@tail -1 coverage.txt
+
+## upgrade-test: 上一個正式版部署（含資料庫）→ 換成這份 checkout 接手同一份資料，確認專案、容器、資料都還在（需要 docker）
+.PHONY: upgrade-test
+upgrade-test:
+	@bash scripts/upgrade-test.sh $(FROM)
+
 ## fuzz: 對專案送進來的輸入跑 fuzz（上傳的壓縮檔、qooq.yaml、${...} 插值），每個 FUZZTIME（預設 30s）
 ## make test 已經會跑每個 fuzz 的種子輸入；這個 target 才是真的產生新輸入去找問題
 FUZZTIME ?= 30s

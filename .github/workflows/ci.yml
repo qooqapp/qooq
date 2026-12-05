@@ -16,7 +16,25 @@ jobs:
           cache: true
       # vet + 依賴牆自檢（core/api/monitor 無 docker SDK；qooqd/CLI 無 watcher 生態；全純 Go）
       - run: make check
-      - run: make test
+      - run: make lint
+      # make test plus a coverage profile. Per-package numbers go to the run's
+      # summary page; there is no threshold, on purpose.
+      - run: make cover
+      - name: coverage summary
+        if: always()
+        run: |
+          [ -f coverage.out ] || exit 0
+          {
+            echo '### Test coverage (statements)'
+            echo
+            echo '| Package | Coverage |'
+            echo '|---|---|'
+            awk -F'[: ,]' 'NR>1 { f=$1; sub(/\/[^\/]*$/, "", f); sub(/^github.com\/qooqapp\/qooq\//, "", f)
+                 n=$(NF-1); total[f]+=n; if ($NF>0) cov[f]+=n }
+                 END { for (p in total) printf "| %s | %.1f%% |\n", p, 100*cov[p]/total[p] }' coverage.out | sort
+            echo
+            echo "**Total: $(tail -1 coverage.txt | awk '{print $NF}')**"
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: make build
       # Windows is not supported and ships no binaries, but the code still
       # carries build-tagged stubs for it (process_windows.go) that nothing
@@ -91,3 +109,66 @@ jobs:
           name: qooq-logs
           path: ~/.qooq/*.log
           if-no-files-found: ignore
+
+  # Every project under examples/ deployed at once and opened over HTTP.
+  # They are what people copy, and "the manifest parses" is all that checked
+  # them before: an example that parses but does not build passed that, and
+  # the first to notice was whoever copied it. Its own job so it runs
+  # alongside smoke rather than after it.
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qooq
+      - uses: actions/checkout@v5
+        with:
+          repository: qooqapp/qooq-cli
+          path: qooq-cli
+          ref: main
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: qooq/go.mod
+          cache: true
+          cache-dependency-path: |
+            qooq/go.sum
+            qooq-cli/go.sum
+      - run: make -C qooq-cli workspace build
+      - run: make smoke-examples
+        working-directory: qooq
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qooq-logs-examples
+          path: ~/.qooq/*.log
+          if-no-files-found: ignore
+
+  # The previous release deploys a project with a database, then this
+  # checkout starts on the same data: the project, its containers and the
+  # rows in its database have to survive. Every release is an upgrade for
+  # someone, and nothing else here starts a new version on old data.
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qooq
+          # The test builds the previous release from its tag.
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        with:
+          repository: qooqapp/qooq-cli
+          path: qooq-cli
+          ref: main
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: qooq/go.mod
+          cache: true
+          cache-dependency-path: |
+            qooq/go.sum
+            qooq-cli/go.sum
+      - run: make -C qooq-cli workspace build
+      - run: make upgrade-test
+        working-directory: qooq
