@@ -1,12 +1,9 @@
 package watcher
 
 import (
-	"bytes"
 	"embed"
 	"fmt"
-	"maps"
 	"sort"
-	"text/template"
 
 	qm "github.com/qooqapp/qooq/pkg/manifest"
 )
@@ -36,45 +33,17 @@ var templateDefaults = qm.BuiltinTemplateDefaults()
 // parameter now avoids changing every call site again when that lands.
 func renderDockerfile(name string, vars map[string]string, cloneDir string) (string, error) {
 	_ = cloneDir
+	// A custom type of the same name replaces a built-in; pkg/manifest
+	// decides which, and asks here only for a built-in's text.
+	return qm.RenderTemplate(name, vars, builtinTemplateText)
+}
 
-	if err := qm.CheckTemplate(name, vars); err != nil {
-		return "", err
-	}
-	defaults := templateDefaults[name]
-
-	merged := maps.Clone(defaults)
-	for k, v := range vars {
-		merged[k] = v
-	}
-
-	tmplBytes, err := templateFS.ReadFile("templates/" + name + "/Dockerfile.tmpl")
+func builtinTemplateText(name string) (string, error) {
+	b, err := templateFS.ReadFile("templates/" + name + "/Dockerfile.tmpl")
 	if err != nil {
 		return "", fmt.Errorf("read template %q: %w", name, err)
 	}
-
-	return renderTemplateString(string(tmplBytes), merged)
-}
-
-// renderTemplateString executes tmplText (a text/template body) against
-// vars.
-//
-// missingkey=error is deliberate: vars is a plain map, and text/template's
-// default behavior for a missing map key is to silently render the literal
-// string "<no value>" into the output. For a Dockerfile that's the
-// difference between a build failure the operator can act on and a subtly
-// broken image (e.g. `FROM golang:<no value>-alpine`) that may still build
-// something, just not what was intended — a hard error here is strictly
-// better than a bad Dockerfile.
-func renderTemplateString(tmplText string, vars map[string]string) (string, error) {
-	tmpl, err := template.New("dockerfile").Option("missingkey=error").Parse(tmplText)
-	if err != nil {
-		return "", fmt.Errorf("parse template: %w", err)
-	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, vars); err != nil {
-		return "", fmt.Errorf("execute template: %w", err)
-	}
-	return buf.String(), nil
+	return string(b), nil
 }
 
 // RenderBuiltinDockerfile renders a built-in template by name, with vars

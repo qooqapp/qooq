@@ -900,6 +900,7 @@ func (w *Watcher) handlePutManifest(c *gin.Context) {
 		respondErr(c, http.StatusBadRequest, err)
 		return
 	}
+	w.detectors.reload() // it may name a custom type added since the last build
 	if _, err := parseManifest(body); err != nil {
 		respondErr(c, http.StatusBadRequest, fmt.Errorf("manifest is not valid: %w", err))
 		return

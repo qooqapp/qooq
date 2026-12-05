@@ -202,6 +202,9 @@ type Watcher struct {
 	mountsDir    string
 	mountsPolicy mountsPolicy
 
+	// detectors loads the custom project types (see detectors.go).
+	detectors *detectorLoader
+
 	// uploadsDir is the absolute root of stored source uploads (see
 	// configUploadsDir and upload.go).
 	uploadsDir string
@@ -388,6 +391,7 @@ func (m *Watcher) InitDefaultConfigs() {
 	viper.SetDefault(configControlToken, "")
 	viper.SetDefault(configArtifactsDir, defaultArtifactsDir)
 	viper.SetDefault(configMountsDir, defaultMountsDir)
+	viper.SetDefault(configDetectorsDir, "")
 	viper.SetDefault(configUploadsDir, "")
 	viper.SetDefault(configMountsPolicy, defaultMountsPolicy)
 	viper.SetDefault(configHTTPToken, "")
@@ -573,6 +577,15 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 		return fmt.Errorf("resolve %s %q: %w", configMountsDir, mountsDir, err)
 	}
 	m.mountsDir = absMountsDir
+
+	if dir := viper.GetString(configDetectorsDir); dir != "" {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return fmt.Errorf("resolve %s %q: %w", configDetectorsDir, dir, err)
+		}
+		m.detectors = &detectorLoader{dir: abs, log: m.log}
+		m.detectors.reload()
+	}
 
 	uploadsDir := viper.GetString(configUploadsDir)
 	if uploadsDir == "" {

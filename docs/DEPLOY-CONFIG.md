@@ -883,6 +883,76 @@ build:
 > **`go-react`'s `embed_dest` must match the path in the Go source's `//go:embed`** —
 > the template only copies the frontend output to `embed_dest`; the source has to embed the same relative path itself.
 
+## Custom Project Types
+
+The built-in detection knows the kinds of project listed above. To teach a machine another one
+(Deno, Elixir, Hugo, your company's own layout) without changing qooq, add a **custom project type**:
+a directory under `~/.qooq/detectors/<name>/` with two files.
+
+```bash
+qooq detector new deno        # creates ~/.qooq/detectors/deno/ with both files to fill in
+```
+
+`detector.yaml`:
+
+```yaml
+match:
+  any: [deno.json, deno.jsonc]   # all: every file must exist; any: at least one. Globs work ("*.fsproj")
+port: 8000                       # the container port; leave it out for a worker
+note: "deno.json: a Deno application"   # shown in the generated qooq.yaml
+vars:                            # the template's variables and defaults; port is added from above
+  deno_version: "2.1.4"
+  entry: "main.ts"
+```
+
+`Dockerfile.tmpl` (Go `text/template`, the same rules as the built-in templates):
+
+```dockerfile
+FROM denoland/deno:{{.deno_version}}
+WORKDIR /app
+COPY . .
+RUN deno cache {{.entry}}
+EXPOSE {{.port}}
+CMD ["run", "--allow-net", "--allow-env", "--allow-read", "{{.entry}}"]
+```
+
+A repo with a `deno.json` and no Dockerfile now gets `build.template: deno` in its generated manifest,
+and a `qooq.yaml` can name `template: deno` and override its variables with `build.template_vars` like
+any built-in template.
+
+```bash
+qooq detector ls              # the types in use, in matching order, and any that failed to load
+qooq detector test ./my-app   # which type matches, the qooq.yaml and the Dockerfile; deploys nothing
+```
+
+How they are applied:
+
+- **Order**: a repo's own `qooq.yaml`, then its own Dockerfile, then custom types, then the built-in
+  rules. Among custom types, the one naming more files is tried first, then by name.
+- **Replacing a built-in**: a type named like a built-in template (`ruby`, `java`) replaces it for every
+  project that uses it, including ones already deployed (at their next build) and a `qooq.yaml` that
+  names it. It must list all of the built-in's variables under `vars:` (it may add its own), because
+  those projects may set any of them; one that does not is not loaded.
+- **No restart**: the watcher reads the directory before every build. `qooq up` points it at
+  `~/.qooq/detectors` (a watcher started by hand reads `detectors.dir` /
+  `QOOQ_WATCHER_DETECTORS_DIR`, and has none when it is unset). `qooq init` and
+  `qooq manifest validate` read the same directory.
+- **Projects already deployed keep their manifest**: a generated manifest is written once. To have an
+  existing project pick up a new type, edit it with `qooq watch manifest <name>`.
+- **A broken type is skipped on its own**: the others load, the watcher logs an ERROR naming the
+  problem, and `qooq detector ls` shows it as `NOT LOADED`. Checks: a missing file, an unknown field, a
+  template variable with no default, a path outside the repo, a value or note with a line break.
+- **Only file names are matched**, never file contents, like the built-in rules.
+
+Security: only the machine's owner adds types. Nothing in a repository is ever loaded as one: a
+repository that wants its own build ships a Dockerfile or a `qooq.yaml`, and letting it carry detection
+rules would let it decide how this machine builds other repositories. The types and their files must
+belong to you (or root) and not be writable by group or others, as ssh requires of `~/.ssh`: a
+detectors directory that fails this loads no type at all, and a type that fails it is skipped. A type
+directory or file that is a symbolic link is not followed and is reported as not loaded (the detectors
+directory itself may be a link). Template variables, for built-in and custom templates alike, may not contain line breaks or control
+characters, so a repo's `template_vars` cannot add Dockerfile instructions to a template.
+
 ## Examples
 
 All runnable examples are in [examples/](../examples/):

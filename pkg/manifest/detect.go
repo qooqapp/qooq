@@ -94,12 +94,18 @@ func Detect(dir, app, preferredDockerfile string) (*Detection, error) {
 		return d, nil
 	}
 
-	// 2. Go, with or without a bundled frontend.
+	// 2. A custom type this machine's owner added. Before every built-in rule,
+	// so one can replace how qooq builds a kind it already knows.
+	if detectCustom(dir, d) {
+		return d, nil
+	}
+
+	// 3. Go, with or without a bundled frontend.
 	if exists(filepath.Join(dir, "go.mod")) {
 		return detectGo(dir, d)
 	}
 
-	// 3. A server written in something other than Node, which may still carry
+	// 4. A server written in something other than Node, which may still carry
 	// a package.json for its assets. This has to come before the package.json
 	// branch: a backend framework that bundles its CSS with Vite has a build
 	// script and no start script, and reading that as "a front end" is how a
@@ -110,18 +116,18 @@ func Detect(dir, app, preferredDockerfile string) (*Detection, error) {
 		return detectOtherBackend(dir, d, marker)
 	}
 
-	// 4. Node, split by whether it has a build step (a framework) or not.
+	// 5. Node, split by whether it has a build step (a framework) or not.
 	if exists(filepath.Join(dir, "package.json")) {
 		return detectNode(dir, d)
 	}
 
-	// 5. Python without any of the strong markers above — a bare
+	// 6. Python without any of the strong markers above — a bare
 	// requirements.txt or pyproject.toml.
 	if exists(filepath.Join(dir, "requirements.txt")) || exists(filepath.Join(dir, "pyproject.toml")) {
 		return detectPython(dir, d)
 	}
 
-	// 6. Static files.
+	// 7. Static files.
 	if exists(filepath.Join(dir, "index.html")) {
 		d.Kind = "static"
 		d.Manifest.Build.Template = "static-nginx"

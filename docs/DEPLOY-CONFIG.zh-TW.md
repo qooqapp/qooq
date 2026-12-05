@@ -878,6 +878,65 @@ build:
 > **`go-react` 的 `embed_dest` 必須與 Go 原始碼裡 `//go:embed` 的路徑一致**——
 > 模板只負責把前端產物複製到 `embed_dest`，原始碼要自己 embed 同一個相對路徑。
 
+## 自訂專案類型
+
+內建偵測認得上面列的專案類型。要讓一台機器認得別的（Deno、Elixir、Hugo、公司自己的專案格式）而不改 qooq，
+就加一個**自訂專案類型**：`~/.qooq/detectors/<名稱>/` 底下放兩個檔案。
+
+```bash
+qooq detector new deno        # 建立 ~/.qooq/detectors/deno/，兩個檔案等你填
+```
+
+`detector.yaml`：
+
+```yaml
+match:
+  any: [deno.json, deno.jsonc]   # all：每個都要存在；any：至少一個。可用 glob（"*.fsproj"）
+port: 8000                       # 容器 port；worker 不寫
+note: "deno.json: a Deno application"   # 會寫進產生的 qooq.yaml
+vars:                            # 模板變數與預設值；port 會從上面自動帶入
+  deno_version: "2.1.4"
+  entry: "main.ts"
+```
+
+`Dockerfile.tmpl`（Go `text/template`，規則跟內建模板相同）：
+
+```dockerfile
+FROM denoland/deno:{{.deno_version}}
+WORKDIR /app
+COPY . .
+RUN deno cache {{.entry}}
+EXPOSE {{.port}}
+CMD ["run", "--allow-net", "--allow-env", "--allow-read", "{{.entry}}"]
+```
+
+有 `deno.json`、沒有 Dockerfile 的 repo，自動產生的設定就會寫 `build.template: deno`；`qooq.yaml` 也能寫
+`template: deno`，並跟內建模板一樣用 `build.template_vars` 覆寫變數。
+
+```bash
+qooq detector ls              # 目前生效的類型（依比對順序），以及載入失敗的
+qooq detector test ./my-app   # 會命中哪個類型、產生的 qooq.yaml 與 Dockerfile；不會部署
+```
+
+套用規則：
+
+- **順序**：repo 自己的 `qooq.yaml` → repo 自己的 Dockerfile → 自訂類型 → 內建規則。自訂類型之間，
+  列出檔案越多的越先比，同分依名稱。
+- **取代內建**：名稱跟內建模板相同（`ruby`、`java`）就取代它，所有用到它的專案都會改用，包含已部署的（下次 build 時）和指名它的 `qooq.yaml`。
+  `vars:` 必須列出內建模板的全部變數（可以再加自己的），因為那些專案可能設了其中任何一個；少列的不會載入。
+- **不用重啟**：watcher 每次 build 前重讀目錄。`qooq up` 會指到 `~/.qooq/detectors`（手動起的 watcher 讀
+  `detectors.dir`／`QOOQ_WATCHER_DETECTORS_DIR`，沒設就沒有）。`qooq init` 與 `qooq manifest validate` 讀同一個目錄。
+- **已部署的專案沿用原本的設定**：自動產生的設定只產生一次。要讓既有專案改用新類型，用 `qooq watch manifest <名稱>` 改它。
+- **寫壞的只跳過那一個**：其他照常載入，watcher 記一行 ERROR 說明原因，`qooq detector ls` 標成 `NOT LOADED`。
+  會檢查：缺檔、未知欄位、模板用了沒有預設值的變數、路徑跑出 repo、值或 note 裡有換行。
+- **只比對檔名**，不讀檔案內容，跟內建規則一樣。
+
+安全：只有機器的主人能加類型，repo 裡的任何東西都不會被當成自訂類型載入。repo 想自己決定怎麼 build，附
+Dockerfile 或 `qooq.yaml` 就好；讓 repo 自帶判斷規則，等於讓它決定這台機器怎麼 build 別的 repo。類型和其中的檔案必須屬於你（或 root），
+而且同群組與其他使用者都不能寫入（跟 ssh 對 `~/.ssh` 的要求一樣）：detectors 目錄不符合就一個類型都不載入，單一類型不符合就跳過它。
+類型目錄或檔案是 symbolic link 的不會被跟隨，會標成沒載入（detectors 目錄本身可以是 link）。所有模板（內建與自訂）的變數值都不准有換行或控制字元，
+所以 repo 的 `template_vars` 沒辦法往模板裡多塞 Dockerfile 指令。
+
 ## 範例
 
 可跑範例都在 [examples/](../examples/)：

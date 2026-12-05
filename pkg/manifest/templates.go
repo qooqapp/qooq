@@ -162,13 +162,26 @@ func BuiltinTemplateDefaults() map[string]map[string]string {
 // deployed and is not what was asked for (static_dir written as dir serves
 // nginx's welcome page). Every variable a template reads has a default, so
 // the defaults are the complete list of valid names.
+//
+// A custom type (see detectors.go) is a template too, and one named like a
+// built-in replaces it.
 func CheckTemplate(name string, vars map[string]string) error {
+	return checkTemplateIn(CurrentDetectors(), name, vars)
+}
+
+func checkTemplateIn(set *DetectorSet, name string, vars map[string]string) error {
 	defaults, ok := templateDefaults[name]
+	if c, custom := set.lookup(name); custom {
+		defaults, ok = c.Vars, true
+	}
 	if !ok {
-		return fmt.Errorf("unknown build.template %q, available templates: %s", name, strings.Join(sortedKeys(templateDefaults), ", "))
+		return fmt.Errorf("unknown build.template %q, available templates: %s", name, strings.Join(templateNamesIn(set), ", "))
 	}
 	var unknown []string
-	for k := range vars {
+	for k, v := range vars {
+		if err := checkTemplateValue(k, v); err != nil {
+			return fmt.Errorf("build.template_vars: %w", err)
+		}
 		if _, ok := defaults[k]; !ok {
 			unknown = append(unknown, strconv.Quote(k))
 		}
@@ -179,6 +192,21 @@ func CheckTemplate(name string, vars map[string]string) error {
 			name, strings.Join(unknown, ", "), strings.Join(sortedKeys(defaults), ", "))
 	}
 	return nil
+}
+
+// TemplateNames lists every build.template this process knows: the built-in
+// ones and the custom types in use.
+func TemplateNames() []string { return templateNamesIn(CurrentDetectors()) }
+
+func templateNamesIn(set *DetectorSet) []string {
+	seen := map[string]bool{}
+	for n := range templateDefaults {
+		seen[n] = true
+	}
+	for _, d := range set.Detectors {
+		seen[d.Name] = true
+	}
+	return sortedKeys(seen)
 }
 
 func sortedKeys[V any](m map[string]V) []string {

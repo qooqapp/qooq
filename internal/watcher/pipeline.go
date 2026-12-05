@@ -287,6 +287,8 @@ func (w *Watcher) runPipeline(ctx context.Context, t *Target) error {
 	contextSubdir := t.ContextSubdir
 	var manifestSpec deploySpecFields
 
+	w.detectors.reload()
+
 	mf, err := w.resolveManifest(t, dir)
 	if err != nil {
 		return fmt.Errorf("qooq.yaml: %w", err)

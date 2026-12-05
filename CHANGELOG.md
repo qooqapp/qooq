@@ -5,6 +5,12 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Custom project types: teach a machine a kind of project qooq does not recognize, without changing
+  qooq. `~/.qooq/detectors/<name>/` holds `detector.yaml` (which files mark it, its port) and
+  `Dockerfile.tmpl`; a repo with those files then deploys without a Dockerfile. `qooq detector
+  new|ls|test` in the CLI. See "Custom Project Types" in docs/DEPLOY-CONFIG.md. Run `qooq down && qooq up`
+  once after upgrading so the watcher is told where the directory is.
+- Template variables may no longer contain line breaks or control characters.
 - Gradle projects deploy without a Dockerfile: a new `gradle` build template, picked automatically for
   a repo with `build.gradle` or `build.gradle.kts`. It uses the repo's Gradle wrapper when one is
   committed.

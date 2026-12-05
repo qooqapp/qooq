@@ -50,6 +50,13 @@ func (w *Watcher) resolveManifest(t *Target, dir string) (*manifest, error) {
 			// The stored copy is editable, so this is usually someone's typo.
 			// Saying where it lives is the difference between a fixable error
 			// and a mystery.
+			if strings.Contains(err.Error(), "unknown build.template") {
+				// Usually a custom type that no longer loads, not a typo:
+				// the manifest was generated from it. The cause is in the
+				// detectors directory, and sending someone to edit a
+				// manifest that was right is the wrong errand.
+				return nil, fmt.Errorf("the generated manifest for this target names a template that is not available — if it is a custom project type, `qooq detector ls` and the watcher log say why it did not load: %w", err)
+			}
 			return nil, fmt.Errorf("the generated manifest for this target is invalid (edit it with `qooq watch manifest %s`): %w", t.Name, err)
 		}
 		return mf, nil

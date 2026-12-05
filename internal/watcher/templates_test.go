@@ -54,20 +54,3 @@ func TestRenderDockerfileUnknownTemplate(t *testing.T) {
 		t.Errorf("error should list available templates: %v", err)
 	}
 }
-
-func TestRenderTemplateStringMissingKeyErrors(t *testing.T) {
-	_, err := renderTemplateString("FROM {{.unknown_var}}", map[string]string{"other": "x"})
-	if err == nil {
-		t.Fatal("missing template variable should error, not render <no value>")
-	}
-}
-
-func TestRenderTemplateStringKnownKeys(t *testing.T) {
-	out, err := renderTemplateString("FROM {{.image}}", map[string]string{"image": "alpine:3.20"})
-	if err != nil {
-		t.Fatalf("renderTemplateString: %v", err)
-	}
-	if out != "FROM alpine:3.20" {
-		t.Errorf("got %q", out)
-	}
-}
