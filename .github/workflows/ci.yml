@@ -172,3 +172,29 @@ jobs:
       - run: make -C qooq-cli workspace build
       - run: make upgrade-test
         working-directory: qooq
+
+  # A build interrupted by the watcher or qooqd being killed, and a build
+  # refused for lack of disk: the project has to recover on its own, without
+  # being counted as failing and without a build container left behind.
+  failure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qooq
+      - uses: actions/checkout@v5
+        with:
+          repository: qooqapp/qooq-cli
+          path: qooq-cli
+          ref: main
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: qooq/go.mod
+          cache: true
+          cache-dependency-path: |
+            qooq/go.sum
+            qooq-cli/go.sum
+      - run: make -C qooq-cli workspace build
+      - run: make failure-test
+        working-directory: qooq

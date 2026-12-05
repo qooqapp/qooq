@@ -109,6 +109,11 @@ cover:
 upgrade-test:
 	@bash scripts/upgrade-test.sh $(FROM)
 
+## failure-test: build 中途殺掉 watcher／qooqd、磁碟不足時，專案要能自己恢復、不留垃圾容器（需要 docker，約 6 分鐘）
+.PHONY: failure-test
+failure-test: build
+	@bash scripts/failure-test.sh
+
 ## fuzz: 對專案送進來的輸入跑 fuzz（上傳的壓縮檔、qooq.yaml、${...} 插值），每個 FUZZTIME（預設 30s）
 ## make test 已經會跑每個 fuzz 的種子輸入；這個 target 才是真的產生新輸入去找問題
 FUZZTIME ?= 30s

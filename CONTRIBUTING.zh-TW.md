@@ -51,6 +51,7 @@ QOOQ_BIN_DIR=$PWD/bin ../qooq-cli/bin/qooq up
 | `make smoke-multi` | 改到 watcher、port、健康檢查或 `${...}` 插值時 |
 | `make lint` | 每次。golangci-lint，設定在 `.golangci.yml` |
 | `make upgrade-test` | 改到會被存下來的東西時（資料庫、label、檔案位置）：上一個版本的資料必須繼續能用 |
+| `make failure-test` | 改到 build 怎麼執行、中斷或重試時 |
 | `make fuzz` | 改到上傳、`qooq.yaml` 或 `${...}` 的讀取方式時 |
 | `scripts/agent-eval.sh` | 改到部署 skill 時：讓真的 AI agent 部署範例專案並確認網址。每個專案會用掉一個 agent session，見 `--help` |
 

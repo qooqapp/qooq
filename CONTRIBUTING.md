@@ -52,6 +52,7 @@ QOOQ_BIN_DIR=$PWD/bin ../qooq-cli/bin/qooq up
 | `make smoke-multi` | When you touch the watcher, ports, health checks or `${...}` interpolation |
 | `make lint` | Always. golangci-lint, with the settings in `.golangci.yml` |
 | `make upgrade-test` | When you change anything stored (the databases, labels, file layout): the previous release's data has to keep working |
+| `make failure-test` | When you change how a build is run, interrupted or retried |
 | `make fuzz` | When you change how uploads, `qooq.yaml` or `${...}` are read |
 | `scripts/agent-eval.sh` | When you change the deploy skill: has a real AI agent deploy sample projects and checks the URLs. Costs one agent session per project; see `--help` |
 

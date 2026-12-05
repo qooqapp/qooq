@@ -364,6 +364,7 @@ when build and deploy are on two machines, they go through a registry (see key f
 | `make smoke-examples` | Deploys every `examples/` entry at once and opens each over HTTP | docker | ✅ Linux |
 | `make smoke-templates` | Builds and runs every built-in template | docker | ❌ |
 | `make upgrade-test` | The previous release deploys a project with a database; this checkout starts on the same data | docker | ✅ Linux |
+| `make failure-test` | Kills the watcher, then qooqd, in the middle of a build, and refuses a build for lack of disk: the project must recover on its own | docker | ✅ Linux |
 | `make lint` | golangci-lint (`.golangci.yml`), version pinned | none | ✅ |
 | `make cover` | `make test` with coverage; per-package numbers on the CI run's summary page, no threshold | none | ✅ |
 | `make fuzz` | Fuzzes upload extraction, `qooq.yaml` parsing and `${...}` expansion (`make test` runs their seeds) | none | seeds only |

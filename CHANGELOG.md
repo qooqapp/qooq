@@ -24,7 +24,7 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   the middle of the removal could deploy the app again, leaving it running with no project. During a
   build the removal now answers that a deploy is in progress.
 - Tests: every example is deployed in CI; an upgrade test starts this version on data the previous
-  release wrote; fuzz tests for uploads, `qooq.yaml` and `${...}`; golangci-lint and coverage in CI.
+  release wrote; a failure test kills the daemons mid-build and fills the disk; fuzz tests for uploads, `qooq.yaml` and `${...}`; golangci-lint and coverage in CI.
 - Contributor docs: CONTRIBUTING, Code of Conduct, issue and pull request templates, ROADMAP.
 
 ## v0.7.6 — 2026-12-02

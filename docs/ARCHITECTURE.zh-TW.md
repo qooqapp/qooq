@@ -364,6 +364,7 @@ build 與部署分開兩台時走 registry（見關鍵流程 3）。
 | `make smoke-examples` | 同時部署每個 `examples/`，逐一用 HTTP 打開 | docker | ✅ Linux |
 | `make smoke-templates` | 每個內建模板真的 build 並跑起來 | docker | ❌ |
 | `make upgrade-test` | 上一個正式版部署一個帶資料庫的專案，再由這份 checkout 接手同一份資料 | docker | ✅ Linux |
+| `make failure-test` | build 到一半殺掉 watcher、再殺 qooqd，以及因磁碟不足拒絕 build：專案都要能自己恢復 | docker | ✅ Linux |
 | `make lint` | golangci-lint（`.golangci.yml`），版本釘住 | — | ✅ |
 | `make cover` | `make test` 加覆蓋率；各 package 數字在 CI 的摘要頁，不設門檻 | — | ✅ |
 | `make fuzz` | 對上傳解壓縮、`qooq.yaml` 解析、`${...}` 插值跑 fuzz（`make test` 會跑種子輸入） | — | 只跑種子 |
