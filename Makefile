@@ -90,6 +90,15 @@ smoke-templates:
 shapes-real:
 	@bash scripts/shapes-real.sh
 
+## fuzz: 對專案送進來的輸入跑 fuzz（上傳的壓縮檔、qooq.yaml、${...} 插值），每個 FUZZTIME（預設 30s）
+## make test 已經會跑每個 fuzz 的種子輸入；這個 target 才是真的產生新輸入去找問題
+FUZZTIME ?= 30s
+.PHONY: fuzz
+fuzz:
+	go test -run '^$$' -fuzz '^FuzzExtractUpload$$' -fuzztime $(FUZZTIME) ./internal/watcher/
+	go test -run '^$$' -fuzz '^FuzzExpand$$' -fuzztime $(FUZZTIME) ./internal/watcher/
+	go test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./pkg/manifest/
+
 ## smoke: 端到端驗證整條鏈（真 docker、真 git、真 HTTP）——約 1 分鐘
 ## 跟 make test 測的東西不同：那是單元測試，這支是「這個 build 到底能不能用」
 smoke: build

@@ -147,7 +147,11 @@ func extractUpload(src io.Reader, dest string) (revision string, err error) {
 		// Writing below a symlink this archive planted is the "symlink then
 		// write through it" escape. Checked against what the archive created,
 		// which in a fresh directory is every symlink there is.
-		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+		// Stops at "/" too: path.Dir("/") is "/", so an absolute name would
+		// loop here forever. cleanArchivePath refuses those first; this keeps
+		// a regression there from becoming an upload that hangs the watcher
+		// (found by FuzzExtractUpload with that check removed).
+		for dir := path.Dir(name); dir != "." && dir != "/"; dir = path.Dir(dir) {
 			if symlinks[dir] {
 				return "", fmt.Errorf("%w: %q is inside symlink %q", errUnsafeArchive, name, dir)
 			}
