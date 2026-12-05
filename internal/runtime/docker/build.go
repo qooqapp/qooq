@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/build"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/errdefs"
 
 	"github.com/qooqapp/qooq/internal/runtime"
 )
@@ -173,7 +173,7 @@ func (a *Adapter) killBuildStep(containerID string) error {
 	defer cancel()
 
 	err := a.cli.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: true})
-	if err == nil || errdefs.IsNotFound(err) {
+	if err == nil || cerrdefs.IsNotFound(err) {
 		return nil
 	}
 	return err

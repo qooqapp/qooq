@@ -128,7 +128,7 @@ func routedIPv4() string {
 	if err != nil {
 		return ""
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	addr, ok := conn.LocalAddr().(*net.UDPAddr)
 	if !ok || addr.IP.IsLoopback() || addr.IP.IsUnspecified() {
 		return ""

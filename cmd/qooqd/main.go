@@ -199,7 +199,7 @@ func main() {
 		log.Error("open store", "err", err)
 		os.Exit(1)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	// The ingress proxies to containers by name on a shared docker network,
 	// which the process runtime has no equivalent of. Refusing at startup

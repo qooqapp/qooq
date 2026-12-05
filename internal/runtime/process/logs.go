@@ -100,7 +100,7 @@ func lastNLines(data []byte, n int) []byte {
 func followLog(ctx context.Context, path string, tail int) io.ReadCloser {
 	pr, pw := io.Pipe()
 	go func() {
-		defer pw.Close()
+		defer func() { _ = pw.Close() }()
 
 		if _, err := pw.Write([]byte("=== stdout ===\n")); err != nil {
 			return

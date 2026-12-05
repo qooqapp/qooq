@@ -289,8 +289,9 @@ func (s resolvedService) url() string {
 	return u.String()
 }
 
-// applyServices deploys every service the manifest declares and returns the
-// environment variables the app should inherit from them.
+// applyServicesTopology deploys every service the manifest declares and
+// returns the environment variables the app should inherit from them, and a
+// record of what was deployed.
 //
 // Services are ordinary components: they are upserted through the same API a
 // hand-run `qooq component deploy` uses, land in the same group as the app,
@@ -300,12 +301,6 @@ func (s resolvedService) url() string {
 // Each service is deployed and waited on before the app itself is upserted by
 // the caller, so an app that connects on startup finds its database already
 // accepting connections.
-func (w *Watcher) applyServices(ctx context.Context, t *Target, mf *manifest, namespace, network string, scope *interpolationScope) (map[string]string, error) {
-	injected, _, err := w.applyServicesTopology(ctx, t, mf, namespace, network, scope)
-	return injected, err
-}
-
-// applyServicesTopology is applyServices plus a record of what was deployed.
 func (w *Watcher) applyServicesTopology(ctx context.Context, t *Target, mf *manifest, namespace, network string, scope *interpolationScope) (map[string]string, []watcherclient.TopologyService, error) {
 	// Services an earlier deploy recorded that the manifest no longer
 	// declares. They stay on the list, marked, so the warning can be shown

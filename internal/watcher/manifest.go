@@ -19,10 +19,8 @@ type (
 	manifestIngress        = qm.Ingress
 	manifestService        = qm.Service
 	manifestServiceStorage = qm.ServiceStorage
-	manifestBuild          = qm.Build
 	manifestRun            = qm.Run
 	manifestHealth         = qm.Health
-	manifestPolicy         = qm.Policy
 	manifestRequests       = qm.Requests
 	manifestLimits         = qm.Limits
 	manifestInput          = qm.Input

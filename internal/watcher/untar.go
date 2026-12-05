@@ -230,7 +230,7 @@ func uploadRevision(entries []uploadEntry) string {
 	sorted := append([]uploadEntry(nil), entries...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].path < sorted[j].path })
 	h := sha256.New()
-	io.WriteString(h, uploadRevisionVersion)
+	_, _ = io.WriteString(h, uploadRevisionVersion) // a hash never fails a write
 	for _, e := range sorted {
 		kind, exec := "f", "-"
 		if e.link {
@@ -239,7 +239,7 @@ func uploadRevision(entries []uploadEntry) string {
 			exec = "x"
 		}
 		// NUL cannot appear in a tar path, so it separates fields unambiguously.
-		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", kind, e.path, exec, e.digest)
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", kind, e.path, exec, e.digest)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

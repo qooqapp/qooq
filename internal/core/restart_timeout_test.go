@@ -39,7 +39,7 @@ func TestRestartGivesUpOnARuntimeThatDoesNotAnswer(t *testing.T) {
 	go func() {
 		l := s.lockFor(comp.ID)
 		l.Lock()
-		l.Unlock()
+		l.Unlock() //nolint:staticcheck // SA2001: being able to take it is what is tested
 		close(locked)
 	}()
 	select {

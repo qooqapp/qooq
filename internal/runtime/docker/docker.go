@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
@@ -21,7 +22,6 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/strslice"
 	"github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
 
@@ -245,7 +245,7 @@ func (a *Adapter) EnsureNetwork(ctx context.Context, name string) error {
 	}
 	if _, err := a.cli.NetworkInspect(ctx, name, network.InspectOptions{}); err == nil {
 		return nil
-	} else if !errdefs.IsNotFound(err) {
+	} else if !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("inspect network %s: %w", name, err)
 	}
 
@@ -254,7 +254,7 @@ func (a *Adapter) EnsureNetwork(ctx context.Context, name string) error {
 		Labels: map[string]string{"qooq.managed": "true"},
 	})
 	if err != nil {
-		if errdefs.IsConflict(err) {
+		if cerrdefs.IsConflict(err) {
 			return nil
 		}
 		return fmt.Errorf("create network %s: %w", name, err)
@@ -277,7 +277,7 @@ func (a *Adapter) RemoveNetworkIfUnused(ctx context.Context, name string) error 
 	}
 	nw, err := a.cli.NetworkInspect(ctx, name, network.InspectOptions{})
 	if err != nil {
-		if errdefs.IsNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return nil
 		}
 		return fmt.Errorf("inspect network %s: %w", name, err)
@@ -285,7 +285,7 @@ func (a *Adapter) RemoveNetworkIfUnused(ctx context.Context, name string) error 
 	if nw.Labels["qooq.managed"] != "true" || len(nw.Containers) > 0 {
 		return nil
 	}
-	if err := a.cli.NetworkRemove(ctx, name); err != nil && !errdefs.IsNotFound(err) {
+	if err := a.cli.NetworkRemove(ctx, name); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove network %s: %w", name, err)
 	}
 	return nil
@@ -305,7 +305,7 @@ func (a *Adapter) ConnectNetwork(ctx context.Context, id runtime.ContainerID, ne
 		return nil
 	}
 	err := a.cli.NetworkConnect(ctx, netName, string(id), &network.EndpointSettings{Aliases: aliases})
-	if err == nil || errdefs.IsConflict(err) || strings.Contains(err.Error(), "already exists in network") {
+	if err == nil || cerrdefs.IsConflict(err) || strings.Contains(err.Error(), "already exists in network") {
 		return nil
 	}
 	return fmt.Errorf("connect %s to network %s: %w", id, netName, err)
@@ -318,7 +318,7 @@ func (a *Adapter) DisconnectNetwork(ctx context.Context, id runtime.ContainerID,
 		return nil
 	}
 	err := a.cli.NetworkDisconnect(ctx, netName, string(id), true)
-	if err == nil || errdefs.IsNotFound(err) || strings.Contains(err.Error(), "is not connected") {
+	if err == nil || cerrdefs.IsNotFound(err) || strings.Contains(err.Error(), "is not connected") {
 		return nil
 	}
 	return fmt.Errorf("disconnect %s from network %s: %w", id, netName, err)
@@ -519,9 +519,9 @@ func (a *Adapter) RemoveImage(ctx context.Context, ref string) error {
 		return nil
 	}
 	switch {
-	case errdefs.IsNotFound(err):
+	case cerrdefs.IsNotFound(err):
 		return fmt.Errorf("remove image %s: %w: %w", ref, runtime.ErrImageNotFound, err)
-	case errdefs.IsConflict(err):
+	case cerrdefs.IsConflict(err):
 		return fmt.Errorf("remove image %s: %w: %w", ref, runtime.ErrImageInUse, err)
 	default:
 		return fmt.Errorf("remove image %s: %w", ref, err)
@@ -537,7 +537,7 @@ func (a *Adapter) RemoveImage(ctx context.Context, ref string) error {
 func (a *Adapter) ResolveImageDigest(ctx context.Context, ref string, registryAuth string) (string, error) {
 	insp, err := a.cli.DistributionInspect(ctx, ref, registryAuth)
 	if err != nil {
-		if errdefs.IsNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return "", fmt.Errorf("resolve digest %s: %w: %w", ref, runtime.ErrImageNotFound, err)
 		}
 		return "", fmt.Errorf("resolve digest %s: %w", ref, err)

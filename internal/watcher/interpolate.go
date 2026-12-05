@@ -3,7 +3,6 @@ package watcher
 import (
 	"context"
 	"fmt"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -23,17 +22,6 @@ import (
 // keeps working unchanged — and manifests, unlike code, live in other people's
 // repositories where they cannot be migrated.
 const secretEnvPrefix = "QOOQ_SECRET_"
-
-// lookupSecret resolves ${secret.NAME}. Names are used verbatim: an env var is
-// case-sensitive, and quietly upper-casing would make ${secret.apiKey} and
-// ${secret.APIKEY} the same reference, which is the kind of surprise that only
-// shows up in production.
-func lookupSecret(name string) (string, bool) {
-	if name == "" {
-		return "", false
-	}
-	return os.LookupEnv(secretEnvPrefix + name)
-}
 
 // interpolateRe matches a ${...} reference. The body is deliberately
 // restrictive (no nesting, no defaults, no shell syntax): this is a lookup
