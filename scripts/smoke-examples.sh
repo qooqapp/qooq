@@ -166,19 +166,31 @@ for name in "${DEPLOYED[@]}"; do
   # worker 沒有 port，跑起來就算過。component get 對「沒有 endpoint」印的是一個
   # 破折號而不是空白，所以這裡要把它當成沒有——只擋空字串會讓 worker 一路走到
   # curl "-"，然後失敗訊息長得像產品壞了。
-  endpoint=$(printf '%s\n' "$get" | awk '/^endpoints:/{print $2}' | head -1)
-  [ "$endpoint" = "-" ] && endpoint=""
-  if [ -z "$endpoint" ]; then
+  # endpoints 是逗號分隔的一串（開 ingress 時是 <name>.<ns>.localhost、nip.io，
+  # 範例自己宣告的 domain 也在裡面，例如 static-web 的 example.com——那個在 CI
+  # 上解析不到）。以前只取第一欄，連逗號一起拿去 curl，於是每個都是 000。
+  # 改成每個位址都試，有一個回應就算過。
+  endpoints=$(printf '%s\n' "$get" | sed -n 's/^endpoints: *//p' | tr -d ',')
+  [ "$endpoints" = "-" ] && endpoints=""
+  if [ -z "$endpoints" ]; then
     if [ "$phase" = "Running" ]; then ok "${name}: Running（無對外 port，符合預期）"
     else bad "${name}: phase=${phase}"; fi
     continue
   fi
 
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$endpoint" 2>/dev/null)
-  if [ "$phase" = "Running" ] && [ "$code" -ge 200 ] 2>/dev/null && [ "$code" -lt 500 ] 2>/dev/null; then
-    ok "${name}: ${endpoint} → HTTP ${code}"
+  # 開 ingress 時路由要等 proxy 下一次同步才有，所以重試約 30 秒，不是一擊定生死。
+  hit="" code=""
+  for _ in $(seq 1 15); do
+    for e in $endpoints; do
+      code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$e" 2>/dev/null)
+      if [ "$code" -ge 200 ] 2>/dev/null && [ "$code" -lt 500 ] 2>/dev/null; then hit=$e; break 2; fi
+    done
+    sleep 2
+  done
+  if [ "$phase" = "Running" ] && [ -n "$hit" ]; then
+    ok "${name}: ${hit} → HTTP ${code}"
   else
-    bad "${name}: phase=${phase} ${endpoint} → HTTP ${code}"
+    bad "${name}: phase=${phase}，${endpoints} 都沒有回應（最後一次 HTTP ${code}）"
   fi
 done
 
