@@ -231,3 +231,28 @@ func TestCrossRefExplainDoesNotAddToPending(t *testing.T) {
 		t.Errorf("explain changed what the deploy waits for: %q -> %q", before, r.waitingFor())
 	}
 }
+
+// .endpoint is written into another app as the address its pages call, so it
+// has to work from other devices. With ingress on (the qooq up default) qooqd
+// lists <name>.localhost first, which on a phone resolves to the phone.
+func TestCrossRefEndpointIsOneOtherDevicesCanOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		endpoints []string
+		want      string
+	}{
+		{"ingress on", []string{"http://api.localhost", "http://api.192.168.1.50.nip.io", "http://192.168.1.50:19000"}, "http://api.192.168.1.50.nip.io"},
+		{"ingress on, bare port", []string{"http://api.localhost:8080", "http://api.192.168.1.50.nip.io:8080"}, "http://api.192.168.1.50.nip.io:8080"},
+		{"local access only", []string{"http://api.localhost"}, "http://api.localhost"},
+		{"loopback advertise host", []string{"http://127.0.0.1:19000"}, "http://127.0.0.1:19000"},
+		{"no ingress", []string{"http://192.168.1.50:19000"}, "http://192.168.1.50:19000"},
+	} {
+		comp := apiComponent()
+		comp.Endpoints = tc.endpoints
+		r, _ := newCrossRef(t, "default", []client.ComponentResponse{comp})
+		got, ok := r.resolve("api.endpoint")
+		if !ok || got != tc.want {
+			t.Errorf("%s: api.endpoint = %q (%v), want %q", tc.name, got, ok, tc.want)
+		}
+	}
+}

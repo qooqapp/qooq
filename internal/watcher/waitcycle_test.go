@@ -108,15 +108,16 @@ func TestAReservedAddressResolvesBeforeTheDeploy(t *testing.T) {
 	saveTarget(t, w, api)
 	mf := &manifest{App: "api"}
 	mf.Run.Env = map[string]string{
-		"ALLOW_ORIGIN": "${component.web.endpoint}",
-		"WEB_PORT":     "${component.web.host_port}",
-		"WEB_ADDR":     "${component.web.address}",
+		"WEB_URL":  "${component.web.endpoint}",
+		"WEB_PORT": "${component.web.host_port}",
+		"WEB_ADDR": "${component.web.address}",
 	}
 	spec, err := w.applyRunConfig(context.Background(), api, mf, deploySpecFields{Namespace: "default"}, t.TempDir(), "abc1234")
 	if err != nil {
 		t.Fatalf("a reserved address did not resolve: %v", err)
 	}
-	for k, want := range map[string]string{"ALLOW_ORIGIN": "http://web.localhost", "WEB_PORT": "19001", "WEB_ADDR": "web:3000"} {
+	// .endpoint skips web.localhost: it is the address other devices call.
+	for k, want := range map[string]string{"WEB_URL": "http://192.0.2.10:19001", "WEB_PORT": "19001", "WEB_ADDR": "web:3000"} {
 		if spec.Env[k] != want {
 			t.Errorf("%s = %q, want %q", k, spec.Env[k], want)
 		}

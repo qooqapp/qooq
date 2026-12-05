@@ -3,6 +3,8 @@ package watcher
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -102,8 +104,8 @@ func (r *componentResolver) resolve(rest string) (string, bool) {
 			return fmt.Sprint(p.HostPort), true
 		}
 	case crossRefEndpoint:
-		if len(comp.Endpoints) > 0 {
-			return comp.Endpoints[0], true
+		if e := browserEndpoint(comp.Endpoints); e != "" {
+			return e, true
 		}
 	}
 	return "", false
@@ -263,4 +265,36 @@ func validCrossRefField(field string) bool {
 		}
 	}
 	return false
+}
+
+// browserEndpoint picks the address a browser elsewhere on the network can
+// use: the first endpoint that is not <name>.localhost or a loopback IP.
+//
+// qooqd lists the ingress names first, <name>.localhost leading, because
+// those are the ones to open on this machine. But .endpoint is written into
+// another app's configuration as the address its pages call, and a page
+// opened from a phone resolves <name>.localhost to the phone itself. So the
+// first endpoint, which with ingress on (the qooq up default) is the
+// .localhost one, was the wrong one for exactly what .endpoint is for.
+// When every endpoint is local only (access: local), the first one is
+// still the best there is.
+func browserEndpoint(endpoints []string) string {
+	for _, e := range endpoints {
+		u, err := url.Parse(e)
+		if err != nil {
+			continue
+		}
+		h := u.Hostname()
+		if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+			continue
+		}
+		if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+			continue
+		}
+		return e
+	}
+	if len(endpoints) > 0 {
+		return endpoints[0]
+	}
+	return ""
 }

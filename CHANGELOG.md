@@ -8,8 +8,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 - CLI: `qooq snapshot save|restore` saves a postgres, mysql, mariadb or mongo component's data to a file and puts it back, so a bad migration can be undone.
 - CI now runs the end-to-end smoke tests against real Docker on every change, and the unit tests on
   macOS.
-- Docs: `${component.x.endpoint}` is the component's `<name>.localhost` address when ingress is on
-  (the `qooq up` default), not its host port.
+- `${component.x.endpoint}` is now an address other devices can open. With ingress on (the `qooq up`
+  default) it was `<name>.localhost`, so a frontend using it as its API address failed on a phone on
+  the same network; it is now `<name>.<ip>.nip.io`. Redeploy apps that use it to pick up the change.
 - `qooq share <name>` (CLI) gives a running app a temporary public HTTPS address through a Cloudflare
   quick tunnel, until Ctrl-C or `--for`.
 - Deploy skill: it no longer passes a fixed `--watcher-addr` when registering a project, so with

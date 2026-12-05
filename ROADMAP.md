@@ -11,9 +11,6 @@ work on one of these, open an issue first so we can agree on the approach.
   deploy a set of sample projects and checks for itself that each URL works. Next: publish baseline
   numbers for each agent, and run it regularly, so a change to the deploy skill shows whether it made
   things better or worse.
-- **Addresses that work from other devices.** With ingress on, `${component.x.endpoint}` is a
-  `<name>.localhost` address, which only works on the machine itself. A frontend that uses it as its
-  API address does not work from a phone on the same network.
 
 ## Later
 

@@ -385,7 +385,7 @@ run:
 | `.port` | `8080` | container port |
 | `.address` | `api:8080` | **容器內** |
 | `.host_port` | `19000` | host 上的 port |
-| `.endpoint` | 開 ingress 時（`qooq up` 的預設）是 `http://api.localhost`，沒開時是 `http://192.168.1.50:19000` | **容器外**（瀏覽器）。就是該 component `endpoints` 的第一個 |
+| `.endpoint` | 開 ingress 時（`qooq up` 的預設）是 `http://api.192.168.1.50.nip.io`，沒開時是 `http://192.168.1.50:19000` | **容器外**（瀏覽器）。該 component `endpoints` 裡第一個其他裝置也打得開的：會跳過 `<name>.localhost`，因為在手機上它指的是手機自己 |
 
 **qooq 刻意不替你判斷該用哪一種。** 兩個都是同一個 component 的正確位址，但不可互換，
 而且**選錯是靜默的**：容器照常 Running、health 照常綠燈，只有瀏覽器看得到錯誤

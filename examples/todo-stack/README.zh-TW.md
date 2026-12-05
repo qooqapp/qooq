@@ -21,7 +21,7 @@ todo-stack/
 | 誰在呼叫 | 變數 | 值 | 寫在哪 |
 |---|---|---|---|
 | web 的 server，產生清單時 | `API_INTERNAL` | `http://api:8080`——容器名、容器 port | `qooq.stack.yaml`（`${project.api.host}`） |
-| 瀏覽器，新增一筆時 | `API_PUBLIC` | `http://192.168.1.50:19000`——這台機器的 IP、發布出來的 port | `web/qooq.yaml`（`${component.api.endpoint}`） |
+| 瀏覽器，新增一筆時 | `API_PUBLIC` | 開 ingress 時（預設）是 `http://api.todo.192.168.1.50.nip.io`，否則是 `http://192.168.1.50:19000`——其他裝置也打得開的位址 | `web/qooq.yaml`（`${component.api.endpoint}`） |
 
 瀏覽器在所有容器外面，用不了容器名。兩個位址都不用手寫，qooq 部署時會自動填。
 

@@ -21,7 +21,7 @@ todo-stack/
 | Who calls | Variable | Value | Set in |
 |---|---|---|---|
 | web's server, rendering the list | `API_INTERNAL` | `http://api:8080` — container name, container port | `qooq.stack.yaml` (`${project.api.host}`) |
-| the browser, adding an item | `API_PUBLIC` | `http://192.168.1.50:19000` — this machine's IP, published port | `web/qooq.yaml` (`${component.api.endpoint}`) |
+| the browser, adding an item | `API_PUBLIC` | `http://api.todo.192.168.1.50.nip.io` with ingress on (the default), else `http://192.168.1.50:19000` — an address other devices can open too | `web/qooq.yaml` (`${component.api.endpoint}`) |
 
 The browser runs outside every container, so it cannot use the container name. Neither address
 is written by hand: qooq fills both in when it deploys.

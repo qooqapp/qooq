@@ -9,8 +9,6 @@
 - **量 AI agent 部署得好不好。** `scripts/agent-eval.sh` 會讓 Claude Code、Codex 或 Cursor 部署一組範例專案，
   並自己確認每個網址真的打得開。接下來：公布各 agent 的基準數字並定期跑，這樣改了部署 skill 之後，
   就知道是變好還是變差。
-- **其他裝置也打得開的位址。** 開了 ingress 之後，`${component.x.endpoint}` 是 `<name>.localhost`
-  網址，只有在這台電腦上能用。前端如果拿它當 API 位址，同一個網路裡的手機就連不到。
 
 ## 之後
 
