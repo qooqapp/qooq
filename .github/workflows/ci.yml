@@ -109,6 +109,8 @@ jobs:
           name: qooq-logs
           path: ~/.qooq/*.log
           if-no-files-found: ignore
+          # ~/.qooq is a hidden directory, which upload-artifact skips by default.
+          include-hidden-files: true
 
   # Every project under examples/ deployed at once and opened over HTTP.
   # They are what people copy, and "the manifest parses" is all that checked
@@ -143,6 +145,8 @@ jobs:
           name: qooq-logs-examples
           path: ~/.qooq/*.log
           if-no-files-found: ignore
+          # ~/.qooq is a hidden directory, which upload-artifact skips by default.
+          include-hidden-files: true
 
   # The same examples on Podman instead of Docker. qooqd talks to Podman
   # through its Docker-compatible API, so this is what catches the places
@@ -175,7 +179,18 @@ jobs:
           for _ in $(seq 1 30); do [ -S "$RUNNER_TEMP/podman.sock" ] && break; sleep 1; done
           echo "DOCKER_HOST=unix://$RUNNER_TEMP/podman.sock" >> "$GITHUB_ENV"
       # The docker CLI the scripts call reaches Podman too, through DOCKER_HOST.
-      - run: docker info --format '{{.ServerVersion}} {{.OperatingSystem}}'
+      - run: docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{json .SecurityOptions}}'
+      # Rootless Podman cannot publish port 80, the ingress default. qooq up
+      # has to notice and say so rather than start a proxy that never comes up.
+      - name: qooq up explains that port 80 is out of reach
+        run: |
+          make -C qooq build
+          out=$(QOOQ_BIN_DIR="$PWD/qooq/bin" qooq-cli/bin/qooq up 2>&1) || true
+          echo "$out"
+          qooq-cli/bin/qooq down || true
+          echo "$out" | grep -q "cannot publish port 80"
+      - name: and with a port from 1024 up, the ingress is tested too
+        run: qooq-cli/bin/qooq config set ingress.port 8080
       - run: make smoke-examples
         working-directory: qooq
       - if: failure()
@@ -184,6 +199,8 @@ jobs:
           name: qooq-logs-podman
           path: ~/.qooq/*.log
           if-no-files-found: ignore
+          # ~/.qooq is a hidden directory, which upload-artifact skips by default.
+          include-hidden-files: true
 
   # The previous release deploys a project with a database, then this
   # checkout starts on the same data: the project, its containers and the
