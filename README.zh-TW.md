@@ -8,6 +8,8 @@ qooq 會判斷專案類型、建置、用容器跑起來、確認網址真的打
 跟 Claude Code、Codex 或 Cursor 說「部署」，就會拿到能打開的網址。
 不用寫 Dockerfile，也不用管 port 或 proxy。
 
+![在沒有任何設定的 Flask 專案執行 qooq deploy：建置、啟動並印出網址](docs/demo/deploy.gif)
+
 以 Apache 2.0 授權開源。建置和執行都在你的電腦上，程式碼不會傳出去。
 
 ## 特色

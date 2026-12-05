@@ -8,6 +8,8 @@ qooq works out what kind of project it is, builds it, runs it in a container, ch
 actually answers, and keeps it running. Ask Claude Code, Codex or Cursor to deploy and you get a
 working URL back. No Dockerfile to write, no ports to juggle, no proxy to set up.
 
+![qooq deploy on a Flask project with no config: it builds, starts and prints the URL](docs/demo/deploy.gif)
+
 Open source under Apache 2.0. Everything is built and run on your machine; your code never
 leaves it.
 
