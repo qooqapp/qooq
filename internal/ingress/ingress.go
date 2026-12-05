@@ -169,6 +169,9 @@ type Manager struct {
 	cfg Config
 	log *slog.Logger
 
+	// poke carries Poke's requests to Run (capacity 1: see Poke).
+	poke chan struct{}
+
 	// configPath is the host-side path of the file bind-mounted into the
 	// proxy container at configMountPath. Set once in deployProxy.
 	configPath string
@@ -194,11 +197,41 @@ type Manager struct {
 
 func New(svc *core.Service, rt runtime.Runtime, cfg Config, log *slog.Logger) *Manager {
 	return &Manager{
-		svc: svc,
-		rt:  rt,
-		cfg: cfg.WithDefaults(),
-		log: log,
+		svc:  svc,
+		rt:   rt,
+		cfg:  cfg.WithDefaults(),
+		log:  log,
+		poke: make(chan struct{}, 1),
 	}
+}
+
+// Poke asks for a sync now rather than at the next tick. The monitor calls
+// it when a container starts or stops.
+//
+// Without it, a tick that read the components a moment before a start —
+// while the app still looked stopped — removed its route just after it came
+// back, and the app answered nothing for up to syncInterval. That is what a
+// quick stop and start looked like (the end-to-end test caught it). The tick
+// stays as the backstop for anything no event announces.
+//
+// Never blocks: pokes that arrive while one is pending are the same request.
+func (m *Manager) Poke() {
+	select {
+	case m.poke <- struct{}{}:
+	default:
+	}
+}
+
+// next waits for the next reason to sync: a tick or a poke. False when ctx
+// has ended.
+func (m *Manager) next(ctx context.Context, tick <-chan time.Time) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-tick:
+	case <-m.poke:
+	}
+	return true
 }
 
 // Run deploys the proxy and then keeps its routes in sync until ctx ends.
@@ -216,10 +249,8 @@ func (m *Manager) Run(ctx context.Context) {
 		if err := m.sync(ctx); err != nil && ctx.Err() == nil {
 			m.log.Warn("ingress: route sync failed", "err", err)
 		}
-		select {
-		case <-ctx.Done():
+		if !m.next(ctx, ticker.C) {
 			return
-		case <-ticker.C:
 		}
 	}
 }

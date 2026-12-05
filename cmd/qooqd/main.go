@@ -364,6 +364,13 @@ func main() {
 	// re-attaches stats to containers that survived a daemon restart.
 	monCtx, monCancel := context.WithCancel(context.Background())
 	mon := monitor.New(rt, svc, log)
+	// The ingress is built here, not where it starts running below, so the
+	// monitor can tell it about starts and stops before it begins watching.
+	var ing *ingress.Manager
+	if ingressCfg != nil {
+		ing = ingress.New(svc, rt, *ingressCfg, log)
+		mon.OnLifecycle(ing.Poke)
+	}
 	go mon.Start(monCtx)
 
 	// Keep the advertise host current. Only when it was detected: an address
@@ -388,8 +395,7 @@ func main() {
 	// Ingress: deploys the proxy, then keeps its routes in step with whatever
 	// components are running. Started after the monitor so the proxy's own
 	// lifecycle is observed like any other component's.
-	if ingressCfg != nil {
-		ing := ingress.New(svc, rt, *ingressCfg, log)
+	if ing != nil {
 		go ing.Run(monCtx)
 	} else {
 		ingress.StopLeftover(context.Background(), svc, log)

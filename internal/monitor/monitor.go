@@ -29,6 +29,11 @@ type Monitor struct {
 	svc *core.Service
 	log *slog.Logger
 
+	// onLifecycle, when set, is called after a container of this instance
+	// starts or stops, once the component's new phase is saved. Set with
+	// OnLifecycle before Start.
+	onLifecycle func()
+
 	ctx context.Context // base context for spawned stats streams
 
 	mu      sync.Mutex
@@ -199,7 +204,19 @@ func (m *Monitor) dispatch(ev runtime.Event) {
 			// manager re-reads the component and decides on its own.
 			m.svc.EvaluateRestart(m.ctx, cid, core.RestartReasonCrash)
 		}
+	default:
+		return
 	}
+	if m.onLifecycle != nil {
+		m.onLifecycle()
+	}
+}
+
+// OnLifecycle registers f to be told when a container starts or stops (the
+// ingress resyncs its routes on it). Call it before Start: the event loop
+// reads the field without a lock.
+func (m *Monitor) OnLifecycle(f func()) {
+	m.onLifecycle = f
 }
 
 // streamHandle is the map value for an in-flight stats stream. It exists so

@@ -5,6 +5,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Ingress: an app's address works again as soon as it starts, instead of up to 5 seconds later. A
+  quick stop and start could also leave a started app answering with an empty page for a few seconds:
+  a routing pass that read the app as stopped removed its route just after it came back.
 - Podman: qooq runs on Podman as well as Docker. qooqd and qooq-watcher reach it through its
   Docker-compatible API; `qooq up` finds Podman's socket by itself when `docker` is not installed.
   Every example is deployed on rootless Podman in CI.
