@@ -23,3 +23,16 @@
 ## 支援的版本
 
 只修在最新的 release。
+
+## 驗證下載的版本
+
+從 v0.7.8 起，每個安裝包都附有 build provenance attestation（GitHub 簽署的聲明：這個檔案是本 repo
+的 release workflow 從哪個 commit 建出來的），以及列出其中 Go 套件的 SPDX SBOM（`<安裝包>.sbom.json`）。
+
+```sh
+gh attestation verify qooq_0.7.8_linux_amd64.tar.gz -R qooqapp/qooq
+gh attestation verify qooq-cli_0.7.6_linux_amd64.tar.gz -R qooqapp/qooq-cli
+```
+
+`install.sh` 本來就會拒絕跟 `checksums.txt` 對不上的安裝包；attestation 多證明了「是誰建的」，
+這是放在同一個頁面上的 checksum 證明不了的。

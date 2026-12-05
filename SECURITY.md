@@ -23,3 +23,17 @@ itself a vulnerability — see the security model in [ARCHITECTURE](docs/ARCHITE
 ## Supported versions
 
 Fixes go into the latest release only.
+
+## Verifying a release
+
+Releases from v0.7.8 on are signed. Each archive carries a build provenance attestation (GitHub's
+signed statement that the file was built from a given commit by this repository's release
+workflow) and an SPDX SBOM listing the Go modules inside it (`<archive>.sbom.json`).
+
+```sh
+gh attestation verify qooq_0.7.8_linux_amd64.tar.gz -R qooqapp/qooq
+gh attestation verify qooq-cli_0.7.6_linux_amd64.tar.gz -R qooqapp/qooq-cli
+```
+
+`install.sh` already refuses an archive that does not match the release's `checksums.txt`; the
+attestation adds who built it, which a checksum published on the same page cannot show.

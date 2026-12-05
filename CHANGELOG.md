@@ -5,6 +5,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Releases are signed: every archive has a GitHub build provenance attestation and an SPDX SBOM. See "Verifying a release" in SECURITY.md.
+
 ## v0.7.7 — 2026-12-05
 
 - CLI: `qooq snapshot save|restore` saves a postgres, mysql, mariadb or mongo component's data to a file and puts it back, so a bad migration can be undone.
