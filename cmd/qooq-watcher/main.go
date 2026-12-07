@@ -63,10 +63,15 @@ func main() {
 		fx.Supply(config),
 		logger.Module(),
 		http_server.Module("http"),
-		healthcheck_apis.Module("healthcheck"),
 		dbModule,
 		daemon.Module("daemon"),
 		watcher.Module("watcher"),
+		// Last, so /healthz starts answering only after the watcher module's
+		// OnStart has registered /v1/*: fx starts modules in this order and
+		// the HTTP server is already serving by then. Earlier, a client that
+		// waited for healthz (qooq up, the e2e scripts) could reach
+		// POST /v1/targets in the gap and get a 404.
+		healthcheck_apis.Module("healthcheck"),
 	)
 
 	if err := app.Err(); err != nil {

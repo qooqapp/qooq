@@ -24,6 +24,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   a service's data lives in, deploying it said "internal error (500)". It now says which directory the
   engine cannot see and what to do about it (keep qooq's data under your home directory, as
   `qooq up` does, or share the directory in the engine's settings).
+- qooq-watcher answers `/healthz` only once its API is up. Before, a client that waited for `/healthz`
+  (as `qooq up` does) and then deployed right away could get `404 page not found` from
+  `POST /v1/targets`.
 - Releases are signed: every archive has a GitHub build provenance attestation and an SPDX SBOM. See "Verifying a release" in SECURITY.md.
 
 ## v0.7.7 — 2026-12-05
