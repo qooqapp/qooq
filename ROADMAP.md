@@ -17,7 +17,6 @@ work on one of these, open an issue first so we can agree on the approach.
 - A preview deploy per Git branch, so a broken change does not replace the working version.
 - A local web page that shows services, their status and their logs.
 - Scheduled jobs (cron).
-- Adding detection for a new kind of project without changing qooq's code.
 - Stronger isolation for code you have not reviewed: a sandboxed runtime and limits on outbound
   network access.
 
