@@ -256,3 +256,29 @@ jobs:
       - run: make -C qooq-cli workspace build
       - run: make failure-test
         working-directory: qooq
+
+  # Custom project types against real daemons: a project built from a type's
+  # template, a type added while the watcher runs, a broken type next to
+  # working ones, and a detectors directory others can write to.
+  detectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qooq
+      - uses: actions/checkout@v5
+        with:
+          repository: qooqapp/qooq-cli
+          path: qooq-cli
+          ref: main
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: qooq/go.mod
+          cache: true
+          cache-dependency-path: |
+            qooq/go.sum
+            qooq-cli/go.sum
+      - run: make -C qooq-cli workspace build
+      - run: make detectors-test
+        working-directory: qooq

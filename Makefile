@@ -109,6 +109,11 @@ cover:
 upgrade-test:
 	@bash scripts/upgrade-test.sh $(FROM)
 
+## detectors-test: 自訂專案類型對真的 daemon 部署：模板 build、執行中新增、壞掉的類型、別人可寫的目錄（需要 docker，約 3 分鐘）
+.PHONY: detectors-test
+detectors-test: build
+	@bash scripts/detectors-test.sh
+
 ## failure-test: build 中途殺掉 watcher／qooqd、磁碟不足時，專案要能自己恢復、不留垃圾容器（需要 docker，約 6 分鐘）
 .PHONY: failure-test
 failure-test: build

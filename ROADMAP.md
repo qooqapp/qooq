@@ -22,12 +22,8 @@ work on one of these, open an issue first so we can agree on the approach.
 
 ## Testing
 
-- Fuzz tests for the inputs qooq reads from projects: `qooq.yaml`, uploaded archives, `${...}`
-  interpolation.
-- Upgrade tests: start a new version on data written by an older one.
-- Running the end-to-end tests on Docker Desktop, OrbStack and Colima, not only Docker Engine on
-  Linux.
-- Failure tests: a daemon killed in the middle of a build, a full disk.
+- Running the end-to-end tests on Docker Desktop and Colima. CI runs them on Docker Engine and
+  rootless Podman on Linux, and they are run by hand on OrbStack.
 
 ## Done recently
 

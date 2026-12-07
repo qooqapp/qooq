@@ -19,10 +19,8 @@
 
 ## 測試
 
-- 對 qooq 從專案讀進來的東西做 fuzz 測試：`qooq.yaml`、上傳的壓縮檔、`${...}` 插值。
-- 升級測試：用舊版寫下的資料啟動新版。
-- 在 Docker Desktop、OrbStack、Colima 上跑端對端測試，不只 Linux 的 Docker Engine。
-- 故障測試：build 到一半 daemon 被殺掉、磁碟寫滿。
+- 在 Docker Desktop 和 Colima 上跑端對端測試。CI 在 Linux 的 Docker Engine 和 rootless Podman 上跑，
+  OrbStack 則是手動跑過。
 
 ## 最近完成的
 
