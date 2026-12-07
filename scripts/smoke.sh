@@ -80,7 +80,7 @@ fi
 
 # --- 準備一個真的 repo -------------------------------------------------------
 step "建立測試專案"
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/qooq-test.XXXXXX")
 mkdir -p "$WORK/src"
 cd "$WORK/src" || exit 1
 

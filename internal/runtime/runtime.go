@@ -30,6 +30,13 @@ var (
 // otherwise the only way to learn "port 8080 is taken" is to read daemon logs.
 var ErrPortConflict = errors.New("host port already in use")
 
+// ErrMountSourceMissing is wrapped when the engine cannot see the host path a
+// bind mount names. qooq creates those paths itself, so on a native engine it
+// does not happen; it does when the engine runs in a VM (Docker Desktop,
+// Colima) that shares only some host directories. The fix is on the machine,
+// not in the request, and a masked 500 would hide which directory it is.
+var ErrMountSourceMissing = errors.New("the container engine cannot see a mounted host path")
+
 // ImageID and ContainerID are opaque, engine-assigned identifiers.
 type (
 	ImageID     string

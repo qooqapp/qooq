@@ -102,7 +102,7 @@ else
 fi
 
 # --- 每個範例一個 bare repo，全部註冊 ----------------------------------------
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/qooq-test.XXXXXX")
 step "註冊 ${#EXAMPLES[@]} 個範例"
 for name in "${EXAMPLES[@]}"; do
   src="examples/${name}"

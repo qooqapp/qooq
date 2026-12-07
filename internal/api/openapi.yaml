@@ -140,6 +140,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The container engine cannot see a host directory the component mounts (an engine in a VM that does not share it); the message names the directory.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
@@ -451,6 +457,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "409":
           description: No free port is left in the auto port range.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The container engine cannot see a host directory the component mounts (an engine in a VM that does not share it); the message names the directory.
           content:
             application/json:
               schema:

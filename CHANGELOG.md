@@ -20,6 +20,10 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 - Podman: qooq runs on Podman as well as Docker. qooqd and qooq-watcher reach it through its
   Docker-compatible API; `qooq up` finds Podman's socket by itself when `docker` is not installed.
   Every example is deployed on rootless Podman in CI.
+- Docker Desktop, Colima and other engines that run in a VM: when the VM does not share the directory
+  a service's data lives in, deploying it said "internal error (500)". It now says which directory the
+  engine cannot see and what to do about it (keep qooq's data under your home directory, as
+  `qooq up` does, or share the directory in the engine's settings).
 - Releases are signed: every archive has a GitHub build provenance attestation and an SPDX SBOM. See "Verifying a release" in SECURITY.md.
 
 ## v0.7.7 — 2026-12-05

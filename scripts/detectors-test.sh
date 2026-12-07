@@ -120,7 +120,7 @@ fi
 docker info >/dev/null 2>&1 || { bad "docker is not running"; exit 1; }
 [ -z "$(pid_on 17977)$(pid_on 17978)" ] || { bad "something already listens on 17977/17978"; exit 1; }
 export QOOQ_ADDR=$ADDR QOOQ_WATCHER_ADDR=$WADDR
-WORK=$(mktemp -d); mkdir -p "$WORK/data" "$WORK/src"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/qooq-test.XXXXXX"); mkdir -p "$WORK/data" "$WORK/src"
 # Owner-only, as ~/.qooq/detectors would be. mktemp -d already is 0700.
 mkdir -m 0755 "$WORK/detectors"
 make -C "$REPO" build >/dev/null || { bad "make build failed"; exit 1; }

@@ -71,7 +71,7 @@ if lsof -i :17977 -i :17978 -sTCP:LISTEN -t >/dev/null 2>&1; then
   bad "something already listens on 17977/17978"; exit 1
 fi
 export QOOQ_ADDR=$ADDR QOOQ_WATCHER_ADDR=$WADDR
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/qooq-test.XXXXXX")
 DATA="$WORK/data"
 mkdir -p "$DATA"
 ok "from $FROM to $(git -C "$REPO" describe --tags --always --dirty), CLI $QOOQ"

@@ -923,6 +923,10 @@ func (h *handlers) writeComponentErr(w http.ResponseWriter, err error) {
 		// not a server fault: keep the detail so the caller learns which port
 		// to change instead of getting an opaque 500.
 		writeErr(w, http.StatusConflict, err)
+	case errors.Is(err, runtime.ErrMountSourceMissing):
+		// The engine cannot see a directory qooq made: a VM file-sharing
+		// setting, not a server fault. The detail names the directory.
+		writeErr(w, http.StatusUnprocessableEntity, err)
 	default:
 		// Before calling it a server fault: is the runtime there at all? With
 		// docker gone qooqd itself is fine and answers 500 for everything,

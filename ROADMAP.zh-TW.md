@@ -19,8 +19,8 @@
 
 ## 測試
 
-- 在 Docker Desktop 和 Colima 上跑端對端測試。CI 在 Linux 的 Docker Engine 和 rootless Podman 上跑，
-  OrbStack 則是手動跑過。
+- 在 Docker Desktop 上跑端對端測試。CI 在 Linux 的 Docker Engine 和 rootless Podman 上跑，
+  OrbStack 和 Colima 則是手動跑過。
 
 ## 最近完成的
 

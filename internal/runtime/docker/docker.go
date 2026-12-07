@@ -208,7 +208,7 @@ func (a *Adapter) CreateContainer(ctx context.Context, spec runtime.ContainerSpe
 
 	resp, err := a.cli.ContainerCreate(ctx, cfg, hostCfg, netCfg, nil, spec.Name)
 	if err != nil {
-		return "", fmt.Errorf("create %s: %w", spec.Name, err)
+		return "", classifyCreateErr(spec.Name, err)
 	}
 	return runtime.ContainerID(resp.ID), nil
 }
@@ -340,6 +340,21 @@ var portConflictPatterns = []string{
 var portConflictAddrPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`Bind for (\S+?) failed`),        // "Bind for 0.0.0.0:8080 failed: port is already allocated"
 	regexp.MustCompile(`listen tcp[46]? (\S+?): bind:`), // "listen tcp4 0.0.0.0:8080: bind: address already in use"
+}
+
+var mountSourceMissing = regexp.MustCompile(`bind source path does not exist: (\S+)`)
+
+// classifyCreateErr names the directory when the engine cannot see a bind
+// mount's source. The path exists on this machine (qooq made it), so the
+// engine is looking somewhere else: a VM that does not share that directory.
+func classifyCreateErr(name string, err error) error {
+	m := mountSourceMissing.FindStringSubmatch(err.Error())
+	if m == nil {
+		return fmt.Errorf("create %s: %w", name, err)
+	}
+	return fmt.Errorf(
+		"create %s: %w: %s — the engine runs in a VM (Docker Desktop, Colima, ...) that does not share this directory; keep qooq's data under your home directory (qooq up uses ~/.qooq) or share the directory in the engine's settings: %w",
+		name, runtime.ErrMountSourceMissing, m[1], err)
 }
 
 // classifyStartErr wraps a ContainerStart failure, tagging the port-conflict

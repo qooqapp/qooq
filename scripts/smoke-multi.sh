@@ -96,7 +96,7 @@ fi
 # 刻意都是 nginx：這支要驗的是「多個專案之間」的行為，不是任何語言的建置。
 # 每個專案帶的結構才是重點，見各自的 qooq.yaml。
 step "建立三個 repo"
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/qooq-test.XXXXXX")
 
 make_repo() {  # make_repo <名字> <qooq.yaml 內容>
   local name=$1 manifest=$2

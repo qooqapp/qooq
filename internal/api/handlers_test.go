@@ -148,6 +148,20 @@ func TestPortConflictReturns409NotMaskedAs500(t *testing.T) {
 	}
 }
 
+// A bind-mount source the engine cannot see (a VM that does not share the
+// directory) is the machine's setup, not a server fault: 422 with the path.
+func TestMountSourceMissingIsNotMaskedAs500(t *testing.T) {
+	err := fmt.Errorf("create web: %w: /var/folders/x/volumes/data", runtime.ErrMountSourceMissing)
+	svc := newTestService(t, &fakeRuntime{startErr: err})
+	rec := serve(newTestHandler(svc), jsonReq(t, http.MethodPost, "/v1/components/", deployBody("web")))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("got %d, want 422; body=%s", rec.Code, rec.Body.String())
+	}
+	if msg := decodeErr(t, rec); !strings.Contains(msg, "/var/folders/x/volumes/data") {
+		t.Errorf("422 body should name the directory, got %q", msg)
+	}
+}
+
 // A failure while the container runtime itself does not answer is 503, not
 // 500: qooqd is fine, docker is not, and the watcher must not count it
 // against the repository. With the runtime up the same

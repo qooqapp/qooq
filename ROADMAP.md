@@ -22,8 +22,8 @@ work on one of these, open an issue first so we can agree on the approach.
 
 ## Testing
 
-- Running the end-to-end tests on Docker Desktop and Colima. CI runs them on Docker Engine and
-  rootless Podman on Linux, and they are run by hand on OrbStack.
+- Running the end-to-end tests on Docker Desktop. CI runs them on Docker Engine and rootless Podman
+  on Linux, and they have been run by hand on OrbStack and Colima.
 
 ## Done recently
 

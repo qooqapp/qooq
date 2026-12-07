@@ -67,3 +67,22 @@ func TestClassifyStartErr(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyCreateErrMountSourceMissing(t *testing.T) {
+	raw := errors.New(`Error response from daemon: invalid mount config for type "bind": bind source path does not exist: /var/folders/x/data/mounts/default/app-db/volumes/app-db-data`)
+	got := classifyCreateErr("app-db", raw)
+	if !errors.Is(got, runtime.ErrMountSourceMissing) {
+		t.Fatalf("not tagged ErrMountSourceMissing: %v", got)
+	}
+	if !errors.Is(got, raw) {
+		t.Fatalf("raw daemon error dropped from the chain: %v", got)
+	}
+	if !strings.Contains(got.Error(), "/var/folders/x/data/mounts/default/app-db/volumes/app-db-data") {
+		t.Fatalf("message does not name the directory: %v", got)
+	}
+
+	other := classifyCreateErr("app", errors.New("Conflict. The container name is already in use"))
+	if errors.Is(other, runtime.ErrMountSourceMissing) {
+		t.Fatalf("an unrelated create error was tagged: %v", other)
+	}
+}
