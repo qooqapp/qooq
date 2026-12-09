@@ -61,6 +61,50 @@ func TestIngressEndpointsUnderAnAppDomain(t *testing.T) {
 	}
 }
 
+// A proxy bound to loopback with the app domain set is the shape of a node
+// behind a TLS-terminating proxy on the same machine: the visitor arrives on
+// the proxy's 443, not on this daemon's loopback https port.
+func TestIngressEndpointsAppDomainBehindALoopbackProxy(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	mk := func(ns, name, domain string) *core.Component {
+		return &core.Component{
+			ID: ns + name, CreatedAt: t0,
+			Spec: core.ComponentSpec{
+				Namespace: ns, Name: name, Domain: domain,
+				Ports: []runtime.PortMapping{{ContainerPort: 80}},
+			},
+			Status: core.ComponentStatus{Phase: runtime.PhaseRunning},
+		}
+	}
+	tenant := mk("acme--prod", "x", "x-abcde.qooqapp.cloud")
+	ops := mk("", "ops", "")
+
+	tests := []struct {
+		name string
+		c    *core.Component
+		info ingress.Config
+		want []string
+	}{
+		{"loopback bind: app domain host reported, https without a port", tenant,
+			ingress.Config{BindIP: "127.0.0.1", HTTPPort: 18080, HTTPSPort: 18443, AppDomain: "qooqapp.cloud"},
+			[]string{"https://x-abcde.qooqapp.cloud"}},
+		{"loopback bind: nip.io host still dropped", ops,
+			ingress.Config{BindIP: "127.0.0.1", HTTPPort: 18080, HTTPSPort: 18443, AppDomain: "qooqapp.cloud"},
+			[]string{"http://ops.localhost:18080"}},
+		{"no bind IP: app domain host keeps the https port", tenant,
+			ingress.Config{HTTPPort: 18080, HTTPSPort: 18443, AppDomain: "qooqapp.cloud"},
+			[]string{"https://x-abcde.qooqapp.cloud:18443"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ingressEndpoints(tc.c, "10.0.0.5", tc.info, []*core.Component{tenant, ops})
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("endpoints = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // Through the handlers: a single GET has to look the other components up to
 // know a name is taken, and a list must reach the same answer.
 func TestEndpointsAgreeBetweenGetAndList(t *testing.T) {

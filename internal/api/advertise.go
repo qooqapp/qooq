@@ -222,7 +222,9 @@ func ingressEndpoints(c *core.Component, advertiseHost string, info ingress.Conf
 	// A proxy bound to loopback answers only this machine: the
 	// <name>.<ip>.nip.io name, which exists for other devices, leads to a
 	// refused connection, so it is not reported (same rule as a loopback host
-	// port in endpoints).
+	// port in endpoints). Names under the app domain are the exception: nobody
+	// could reach a loopback-only proxy for them unless a proxy in front
+	// forwards to it.
 	loopbackOnly := false
 	if ip := net.ParseIP(info.BindIP); ip != nil && ip.IsLoopback() {
 		loopbackOnly = true
@@ -230,13 +232,19 @@ func ingressEndpoints(c *core.Component, advertiseHost string, info ingress.Conf
 
 	out := make([]string, 0, len(hosts))
 	for _, h := range hosts {
-		if loopbackOnly && h != "localhost" && !strings.HasSuffix(h, ".localhost") {
-			continue
-		}
 		// Under the app domain a visitor always arrives over https: the
 		// platform's certificate here, or the TLS-terminating proxy in front.
 		if ingress.UnderAppDomain(h, info.AppDomain) {
-			out = append(out, https(h))
+			if loopbackOnly {
+				// The visitor came in on the front proxy's 443, not on this
+				// daemon's loopback https port, so the port is not theirs.
+				out = append(out, "https://"+h)
+			} else {
+				out = append(out, https(h))
+			}
+			continue
+		}
+		if loopbackOnly && h != "localhost" && !strings.HasSuffix(h, ".localhost") {
 			continue
 		}
 		// Which scheme a hostname is actually served on depends on who signs:

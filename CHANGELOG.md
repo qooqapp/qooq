@@ -5,6 +5,14 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+## v0.7.9 — 2026-12-09
+
+- Ingress bound to loopback behind a TLS-terminating proxy on the same machine (`-ingress-bind-ip
+  127.0.0.1` with `-ingress-app-domain`): an app's endpoints now list its `https://<host>` address
+  under the app domain, without a port. They used to come back empty.
+
+## v0.7.8 — 2026-12-07
+
 - Custom project types: teach a machine a kind of project qooq does not recognize, without changing
   qooq. `~/.qooq/detectors/<name>/` holds `detector.yaml` (which files mark it, its port) and
   `Dockerfile.tmpl`; a repo with those files then deploys without a Dockerfile. `qooq detector
