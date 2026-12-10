@@ -5,6 +5,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+## v0.7.10 — 2026-12-10
+
 - Deploy skill: uploading to qooq Cloud no longer fails with "this qooq CLI cannot upload to the
   cloud" when the CLI can. The check piped `qooq deploy --help` into `grep -q`, and under
   `pipefail` the CLI's SIGPIPE failed it.
