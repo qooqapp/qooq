@@ -99,6 +99,9 @@ func (stack *Stack) sourceTarget() *Target {
 		Branch:         stack.Branch,
 		AuthType:       stack.AuthType,
 		AuthCredential: stack.AuthCredential,
+		// A stack's name is its namespace; without this the stack repository
+		// of a shared-node namespace would be fetched unguarded (dialguard.go).
+		sourceNamespace: stack.Name,
 	}
 }
 

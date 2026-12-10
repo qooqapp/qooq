@@ -594,6 +594,18 @@ func (w *Watcher) handleDeployTarget(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
+	// The image's registry is contacted by qooqd on this target's behalf, so
+	// the same refusal as the image poll (dialguard.go). A refused request,
+	// not a deploy that failed: the row is left as it was.
+	if err := checkImageRegistryAllowed(ctx, namespaceOf(t), req.Image); err != nil {
+		status := http.StatusUnprocessableEntity
+		if isNotTheRepository(err) {
+			status = http.StatusServiceUnavailable
+		}
+		respondErr(c, status, err)
+		return
+	}
+
 	// A deploy like any other: the generation moves and the revision names
 	// what is going out, so anything waiting on build_generation (the CLI's
 	// --wait, wait-and-verify) sees it, and `-o json` does not keep describing

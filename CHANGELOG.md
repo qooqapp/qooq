@@ -18,6 +18,15 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   browsers, so these setups were open to anyone on the network; the old startup warning also
   wrongly said remote requests would be refused. Loopback without a token still starts. With
   `qooq up` (qooq-cli) a local install now gets a token by default.
+- Watcher, shared-node namespaces only (`<account>--<ns>`): git fetches for a tenant (ls-remote,
+  clone, a stack's own repo) now check the address actually being dialled and refuse loopback,
+  private (RFC 1918, `fc00::/7`), link-local (including `169.254.169.254`), CGNAT `100.64/10`,
+  unspecified and multicast addresses, IPv4-mapped forms included; redirects are not followed and no
+  proxy is used. A name that resolves inside the network, or a public URL redirecting into it, could
+  previously make the watcher connect there. Tenant repositories cannot use `ssh://` or `git://`
+  (`file://` stays governed by `untrusted_repos`). An image target's registry, and the image of a deploy
+  request, are refused the same way when the registry name resolves to such an address. Offline
+  (non-tenant) targets are unchanged.
 - Deploy skill: `wait-and-verify.sh` sends the token `qooq up` keeps in `$QOOQ_HOME/token` when
   `QOOQ_TOKEN` / `QOOQ_WATCHER_TOKEN` are unset and the address is loopback, like the CLI.
 

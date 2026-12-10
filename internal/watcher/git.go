@@ -174,13 +174,17 @@ func withAppFallback(t *Target, ga gitAuth, op func(transport.AuthMethod) error)
 // ResolveRemoteHead returns the commit hash that branch currently points to
 // on the remote, without cloning (equivalent to `git ls-remote`).
 func ResolveRemoteHead(t *Target, ga gitAuth) (string, error) {
+	repoURL, err := repoURLFor(t)
+	if err != nil {
+		return "", err
+	}
 	remote := git.NewRemote(nil, &config.RemoteConfig{
 		Name: "origin",
-		URLs: []string{t.RepoURL},
+		URLs: []string{repoURL},
 	})
 
 	var refs []*plumbing.Reference
-	err := withAppFallback(t, ga, func(auth transport.AuthMethod) error {
+	err = withAppFallback(t, ga, func(auth transport.AuthMethod) error {
 		var err error
 		refs, err = remote.List(&git.ListOptions{Auth: auth})
 		if err != nil {
@@ -205,11 +209,15 @@ func ResolveRemoteHead(t *Target, ga gitAuth) (string, error) {
 // into destDir (which must already exist and be empty), returning the resolved
 // HEAD commit hash.
 func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
+	repoURL, err := repoURLFor(t)
+	if err != nil {
+		return "", err
+	}
 	var repo *git.Repository
-	err := withAppFallback(t, ga, func(auth transport.AuthMethod) error {
+	err = withAppFallback(t, ga, func(auth transport.AuthMethod) error {
 		var err error
 		repo, err = git.PlainClone(destDir, false, &git.CloneOptions{
-			URL:           t.RepoURL,
+			URL:           repoURL,
 			Auth:          auth,
 			ReferenceName: plumbing.NewBranchReferenceName(t.Branch),
 			SingleBranch:  true,

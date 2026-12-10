@@ -280,6 +280,11 @@ type Target struct {
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// sourceNamespace is the namespace a Target that is not a row (a stack's
+	// own repository, see Stack.sourceTarget) fetches for. Unexported, so
+	// neither gorm nor JSON sees it; empty means "namespaceOf(DeploySpec)".
+	sourceNamespace string
 }
 
 // Build status values for LastBuildStatus.

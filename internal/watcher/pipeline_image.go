@@ -35,6 +35,14 @@ func splitRegistryCredential(cred string) (username, password string) {
 func (w *Watcher) checkAndMaybeDeployImage(ctx context.Context, t *Target) {
 	log := w.log.With(zap.String("target", t.Name))
 
+	// Before qooqd is asked to contact the registry at all: the digest
+	// lookup is already a request to it (dialguard.go).
+	if err := checkImageRegistryAllowed(ctx, namespaceOf(t), t.ImageRef); err != nil {
+		log.Warn("image registry refused", zap.Error(err))
+		w.recordFailure(t, err)
+		return
+	}
+
 	username, password := splitRegistryCredential(t.AuthCredential)
 
 	digest, err := w.client.ImageDigest(ctx, t.ImageRef, username, password)
