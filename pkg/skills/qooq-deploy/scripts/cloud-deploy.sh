@@ -28,6 +28,17 @@ set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/resolve-qooq.sh"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
+
+# login_cmd: the sign-in command to hand the user. qooq Cloud's address unless
+# QOOQ_CONTROL_ADDR already points the CLI somewhere (a development server).
+login_cmd() {
+  if [ -n "${QOOQ_CONTROL_ADDR:-}" ]; then
+    echo "qooq auth login"
+  else
+    echo "qooq auth login --control-addr https://qooqapp.com"
+  fi
+}
+
 die() { echo "FAIL: $1" >&2; exit 1; }
 
 need_cli() {
@@ -80,7 +91,7 @@ cmd_detect() {
   else
     echo "CLOUD=not_signed_in"
     echo "WHY=$(printf '%s' "${out}" | head -n 1)"
-    echo "NEXT=run: qooq auth login   (opens a browser; the user must finish it)"
+    echo "NEXT=run: $(login_cmd)   (opens a browser; the user must finish it)"
   fi
 }
 
@@ -179,7 +190,7 @@ cmd_create_repo() {
 classify() {
   local text="$1"
   if grep -qi -e 'not signed in' -e 'not accepted' <<<"${text}"; then
-    echo "HINT=not_signed_in: ask the user to run 'qooq auth login', then retry"
+    echo "HINT=not_signed_in: ask the user to run '$(login_cmd)', then retry"
   fi
   if grep -qi \
       -e 'authentication required' -e 'could not read username' -e 'repository not found' \

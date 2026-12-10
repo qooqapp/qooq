@@ -8,6 +8,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 - Deploy skill: uploading to qooq Cloud no longer fails with "this qooq CLI cannot upload to the
   cloud" when the CLI can. The check piped `qooq deploy --help` into `grep -q`, and under
   `pipefail` the CLI's SIGPIPE failed it.
+- Deploy skill: when nobody is signed in to qooq Cloud, it hands the user the full sign-in command,
+  `qooq auth login --control-addr https://qooqapp.com`, instead of one that pointed at a local
+  development server.
 
 ## v0.7.9 — 2026-12-09
 

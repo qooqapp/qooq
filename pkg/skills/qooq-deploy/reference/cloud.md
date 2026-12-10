@@ -67,7 +67,7 @@ to qooq Cloud when the request sounded local. Everything else runs unattended.
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| `detect` → `not_signed_in`; or a command says "not signed in" / "token is no longer accepted" | no login, or the token was revoked | the user runs `qooq auth login` (interactive browser flow) and you re-run; never ask them to paste a token into the chat |
+| `detect` → `not_signed_in`; or a command says "not signed in" / "token is no longer accepted" | no login, or the token was revoked | the user runs `qooq auth login --control-addr https://qooqapp.com` (interactive browser flow; later commands use the address they last signed in to) and you re-run; never ask them to paste a token into the chat |
 | `REMOTE=none` | project has no GitHub remote | step 2: ask upload or GitHub; then `upload`, or `create-repo` (or give the user the two commands) |
 | `ship` says push failed | git credentials or no permission on the remote | relay git's message; the user fixes access, then re-run |
 | build failed with `could not read Username`, `authentication required` or `repository not found` | the repo is private and qooq Cloud cannot read it | say so plainly: grant qooq Cloud access to this repo (the script prints where), then `ship` again. Or make the repo public |

@@ -43,7 +43,7 @@ Pick it before anything else with:
 | `detect` prints | Do |
 |---|---|
 | `CLOUD=ready` | The user is signed in to qooq Cloud. **Deploy to qooq Cloud**, unless they said "locally" / "on my machine" |
-| `CLOUD=not_signed_in` | Local paths as usual. **Only if the user asked for qooq Cloud / "put it online"**: tell them to run `qooq auth login` (it opens a browser, they must finish it), then re-run `detect` |
+| `CLOUD=not_signed_in` | Local paths as usual. **Only if the user asked for qooq Cloud / "put it online"**: tell them to run `qooq auth login --control-addr https://qooqapp.com` (qooq Cloud's address; it opens a browser, they must finish it), then re-run `detect` |
 | `CLOUD=no_project_command`, `no_cli`, `unreachable` | Local paths as usual. Say why only if the user asked for the cloud |
 
 If `detect` says `ready` but the request is plainly local ("just testing on my laptop"),
