@@ -5,6 +5,10 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Deploy skill: uploading to qooq Cloud no longer fails with "this qooq CLI cannot upload to the
+  cloud" when the CLI can. The check piped `qooq deploy --help` into `grep -q`, and under
+  `pipefail` the CLI's SIGPIPE failed it.
+
 ## v0.7.9 — 2026-12-09
 
 - Ingress bound to loopback behind a TLS-terminating proxy on the same machine (`-ingress-bind-ip

@@ -74,7 +74,7 @@ cmd_detect() {
   fi
   # auth status exits 0 even when signed out, so the text is the answer. Only
   # a signed-in, still-accepted login prints the "account" line.
-  if printf '%s\n' "${out}" | grep -q '^  account  '; then
+  if grep -q '^  account  ' <<<"${out}"; then
     echo "CLOUD=ready"
     printf '%s\n' "${out}" | sed -n -e '1s/^/ADDR=/p' -e 's/^  account  /ACCOUNT=/p'
   else
@@ -178,13 +178,13 @@ cmd_create_repo() {
 # agent can act on. The CLI's own message has already been shown.
 classify() {
   local text="$1"
-  if printf '%s' "${text}" | grep -qi -e 'not signed in' -e 'not accepted'; then
+  if grep -qi -e 'not signed in' -e 'not accepted' <<<"${text}"; then
     echo "HINT=not_signed_in: ask the user to run 'qooq auth login', then retry"
   fi
-  if printf '%s' "${text}" | grep -qi \
+  if grep -qi \
       -e 'authentication required' -e 'could not read username' -e 'repository not found' \
       -e 'github_' -e 'github app' -e 'terminal prompts disabled' \
-      -e 'authorization failed' -e 'invalid credentials'; then
+      -e 'authorization failed' -e 'invalid credentials' <<<"${text}"; then
     echo "HINT=github_access: qooq Cloud cannot read this repo (it is probably private)."
     echo "HINT=  tell the user: follow the link in the message above (or the GitHub access page on the qooq Cloud website) to grant access to this repo, then re-run ship."
     echo "HINT=  (a public repo needs nothing.)"
@@ -279,7 +279,7 @@ report_build() {
   if [ "${rc}" -ne 0 ]; then
     local text
     text="$(cat "${err}")"
-    if printf '%s' "${text}" | grep -qi 'needs input'; then
+    if grep -qi 'needs input' <<<"${text}"; then
       echo "BUILD: needs_input"
       echo "HINT=the manifest declares values nobody has supplied. Ask the user for them (use the description in the message above), set them with 'qooq project input ${name} -n ${ns} NAME=value', then re-run ${again}."
       return 2
@@ -328,7 +328,11 @@ cmd_upload() {
   need_cli
   # --cloud, not just `deploy`: since `qooq deploy` became local-first, a CLI
   # without the flag would quietly deploy to this machine instead.
-  "${QOOQ_CLI}" deploy --help 2>/dev/null | grep -q -- '--cloud' || die "this qooq CLI cannot upload to the cloud ('qooq deploy --cloud'); update it, or use the GitHub path"
+  # The help is read in full before matching: under pipefail, `| grep -q`
+  # exits on the first match and the CLI dies of SIGPIPE, failing the check.
+  local help
+  help=$("${QOOQ_CLI}" deploy --help 2>/dev/null || true)
+  grep -q -- '--cloud' <<<"${help}" || die "this qooq CLI cannot upload to the cloud ('qooq deploy --cloud'); update it, or use the GitHub path"
   [ -d "${dir}" ] || die "${dir} is not a directory"
 
   local out err rc=0
