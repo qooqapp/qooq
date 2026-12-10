@@ -434,7 +434,9 @@ func (w *Watcher) runPipeline(ctx context.Context, t *Target) error {
 
 	tag := fmt.Sprintf("%s:%s", imageRepo(namespaceOf(t), t.ComponentName), shortSHA(headHash))
 
-	w.refreshBaseImages(ctx, filepath.Join(contextDir, dockerfile))
+	if err := w.refreshBaseImages(ctx, namespaceOf(t), filepath.Join(contextDir, dockerfile)); err != nil {
+		return err
+	}
 
 	pr, pw := io.Pipe()
 	go func() {

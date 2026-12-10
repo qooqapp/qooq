@@ -3,6 +3,7 @@ package watcher
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +21,8 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"go.uber.org/zap"
+
+	"github.com/qooqapp/qooq/pkg/client"
 )
 
 const tenantNS = "acct--prod"
@@ -219,13 +223,17 @@ func TestTenantFileURLIsLeftToTheTrustSetting(t *testing.T) {
 func TestBlockedIP(t *testing.T) {
 	blocked := []string{"127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254",
 		"100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "::", "fe80::1", "fd00::1", "ff02::1",
-		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1"}
+		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1",
+		"64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1", "2002:7f00:1::1", "2002:a9fe:a9fe::1",
+		"::7f00:1", "::808:808", "fec0::1", "198.18.0.1", "198.19.255.255", "240.0.0.1",
+		"255.255.255.255", "192.0.0.8"}
 	for _, s := range blocked {
 		if !blockedIP(netip.MustParseAddr(s)) {
 			t.Errorf("%s is not blocked", s)
 		}
 	}
-	for _, s := range []string{"8.8.8.8", "140.82.112.3", "2606:4700::1111", "100.128.0.1"} {
+	for _, s := range []string{"8.8.8.8", "140.82.112.3", "2606:4700::1111", "100.128.0.1",
+		"64:ff9b::808:808", "2002:808:808::1", "198.20.0.1", "192.0.1.1"} {
 		if blockedIP(netip.MustParseAddr(s)) {
 			t.Errorf("%s is blocked", s)
 		}
@@ -234,20 +242,23 @@ func TestBlockedIP(t *testing.T) {
 
 func TestImageRegistryHost(t *testing.T) {
 	cases := map[string]string{
-		"nginx":                            "",
-		"library/nginx:1.27":               "",
-		"docker.io/library/nginx":          "docker.io",
-		"ghcr.io/a/b:1":                    "ghcr.io",
-		"localhost/app":                    "localhost",
-		"localhost:5000/app":               "localhost",
-		"registry.local:5000/app@sha256:x": "registry.local",
-		"10.0.0.5:5000/app":                "10.0.0.5",
-		"[::1]:5000/app":                   "::1",
-		"user/app":                         "",
+		"nginx":                   "",
+		"library/nginx:1.27":      "",
+		"docker.io/library/nginx": "",
+		"ghcr.io/a/b:1":           "ghcr.io",
+		"localhost/app":           "localhost",
+		"localhost:5000/app":      "localhost",
+		"LOCALHOST/x:1":           "LOCALHOST",
+		"Internal/app":            "Internal",
+		"registry.local:5000/app@sha256:" + strings.Repeat("a", 64): "registry.local",
+		"10.0.0.5:5000/app": "10.0.0.5",
+		"[::1]:5000/app":    "::1",
+		"user/app":          "",
 	}
 	for ref, want := range cases {
-		if got := imageRegistryHost(ref); got != want {
-			t.Errorf("%s: host %q, want %q", ref, got, want)
+		got, err := imageRegistryHost(ref)
+		if err != nil || got != want {
+			t.Errorf("%s: host %q, %v; want %q", ref, got, err, want)
 		}
 	}
 }
@@ -255,12 +266,14 @@ func TestImageRegistryHost(t *testing.T) {
 func TestCheckImageRegistryAllowed(t *testing.T) {
 	withResolver(t, mapResolver{
 		"reg.example.test":    {netip.MustParseAddr("10.0.0.5")},
+		"Internal":            {netip.MustParseAddr("10.0.0.5")},
 		"mixed.example.test":  {netip.MustParseAddr("140.82.112.3"), netip.MustParseAddr("192.168.0.9")},
 		"public.example.test": {netip.MustParseAddr("140.82.112.3")},
 	})
 	ctx := context.Background()
 	for _, ref := range []string{"reg.example.test/app:1", "mixed.example.test/app", "localhost:5000/app",
-		"169.254.169.254/app", "[::ffff:127.0.0.1]:5000/app"} {
+		"LOCALHOST/x:1", "Internal/app",
+		"169.254.169.254/app", "[::1]:5000/app"} {
 		err := checkImageRegistryAllowed(ctx, tenantNS, ref)
 		if err == nil || !errors.Is(err, errBlockedAddress) {
 			t.Errorf("%s: err = %v, want refused", ref, err)
@@ -279,6 +292,10 @@ func TestCheckImageRegistryAllowed(t *testing.T) {
 		if err := checkImageRegistryAllowed(ctx, tenantNS, ref); err != nil {
 			t.Errorf("%s: %v", ref, err)
 		}
+	}
+	// A reference Docker would not parse is refused (qooqd could not pull it).
+	if err := checkImageRegistryAllowed(ctx, tenantNS, "[::ffff:127.0.0.1]:5000/app"); err == nil {
+		t.Error("an unparseable reference was let through")
 	}
 	// A failed lookup is refused but not counted against the target.
 	if err := checkImageRegistryAllowed(ctx, tenantNS, "unknown.example.test/app"); err == nil || !isNotTheRepository(err) {
@@ -334,5 +351,168 @@ func TestTenantImageDeployAPIRefusesAnInternalRegistry(t *testing.T) {
 	}
 	if len(d.upserts) != 0 {
 		t.Errorf("deployed anyway: %v", d.upserts)
+	}
+}
+
+// A name answering with both a public and an internal address is refused
+// before anything is dialled. The loopback test server stands in for the
+// "public" answer (let through by the dial check), so dialling in order would
+// have reached it and cloned.
+func TestTenantGitRefusesANameWithAnyInternalAnswer(t *testing.T) {
+	hs, hits := gitHTTPServer(t)
+	u, _ := url.Parse(hs.URL)
+	public := "127.0.0.1:" + u.Port()
+	old := checkDialAddress
+	checkDialAddress = func(network, address string) error {
+		if address == public {
+			return nil
+		}
+		return old(network, address)
+	}
+	t.Cleanup(func() { checkDialAddress = old })
+	withResolver(t, mapResolver{"git.example.test": {
+		netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("10.0.0.9")}})
+
+	tg := tenantTarget("http://git.example.test:" + u.Port() + "/repo")
+	_, err := cloneBranch(tg, t.TempDir(), gitAuth{})
+	if err == nil || !errors.Is(err, errBlockedAddress) && !strings.Contains(err.Error(), "internal address") {
+		t.Fatalf("clone err = %v, want refused", err)
+	}
+	if strings.Contains(err.Error(), "10.0.0.9") {
+		t.Errorf("the error names the internal answer: %v", err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the server answered %d requests", n)
+	}
+}
+
+// Even if redirects were followed, each hop is dialled through the guard:
+// the redirect into loopback is refused at the dial.
+func TestARedirectHopIsStillDialChecked(t *testing.T) {
+	inner, innerHits := gitHTTPServer(t)
+	outer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, inner.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	t.Cleanup(outer.Close)
+	ou, _ := url.Parse(outer.URL)
+	old := checkDialAddress
+	checkDialAddress = func(network, address string) error {
+		if address == "127.0.0.1:"+ou.Port() {
+			return nil
+		}
+		return old(network, address)
+	}
+	t.Cleanup(func() { checkDialAddress = old })
+
+	c := newGuardedHTTPClient()
+	c.CheckRedirect = nil // follow, as net/http does by default
+	resp, err := c.Get(outer.URL + "/repo/info/refs?service=git-upload-pack")
+	if err == nil {
+		resp.Body.Close()
+		t.Fatalf("the redirect into loopback was followed: %s", resp.Status)
+	}
+	if !errors.Is(err, errBlockedAddress) {
+		t.Errorf("err = %v, want the dial refusal", err)
+	}
+	if n := innerHits.Load(); n != 0 {
+		t.Errorf("the redirect target answered %d requests", n)
+	}
+}
+
+// A lookup failure tells the tenant the name, not the resolver's error (which
+// names the DNS server).
+func TestALookupFailureDoesNotEchoTheResolver(t *testing.T) {
+	withResolver(t, failingResolver{})
+	err := checkImageRegistryAllowed(context.Background(), tenantNS, "reg.example.test/app")
+	if err == nil || !strings.Contains(err.Error(), "cannot resolve reg.example.test") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "10.9.9.9") {
+		t.Errorf("the error echoes the resolver: %v", err)
+	}
+	_, err = guardedDialContext(context.Background(), "tcp", "git.example.test:443")
+	if err == nil || strings.Contains(err.Error(), "10.9.9.9") {
+		t.Errorf("dial err = %v", err)
+	}
+}
+
+type failingResolver struct{}
+
+func (failingResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return nil, &net.DNSError{Err: "no such host", Name: "x", Server: "10.9.9.9:53", IsNotFound: true}
+}
+
+// The services path: a service image is pulled by qooqd for the tenant.
+func TestTenantServiceImageOnAnInternalRegistryIsRefused(t *testing.T) {
+	withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
+	d := &daemonStub{}
+	w := testWatcherWithDB(t)
+	w.client = d.start(t)
+	tg := lifecycleTarget()
+	if err := w.db.Create(tg).Error; err != nil {
+		t.Fatal(err)
+	}
+	mf := &manifest{Services: map[string]manifestService{
+		"db": {Type: "postgres", Image: "reg.example.test/postgres:16"}}}
+	_, _, err := w.applyServicesTopology(context.Background(), tg, mf, "acme--prod", "",
+		newInterpolationScope(w.newSecretResolver("acme--prod")))
+	if err == nil || !errors.Is(err, errBlockedAddress) {
+		t.Fatalf("err = %v, want the registry refusal", err)
+	}
+	for _, r := range d.requests {
+		if strings.HasPrefix(r, "PUT ") || strings.HasPrefix(r, "POST ") {
+			t.Errorf("qooqd was asked to act: %v", d.requests)
+			break
+		}
+	}
+}
+
+// The build path: a tenant Dockerfile FROM an internal registry fails the
+// build before the build node is asked to pull or build anything.
+func TestTenantBaseImageOnAnInternalRegistryFailsTheBuild(t *testing.T) {
+	withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM reg.example.test/base:1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wt, _ := repo.Worktree()
+	if _, err := wt.Add("Dockerfile"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Commit("init", &git.CommitOptions{Author: &object.Signature{Name: "t", Email: "t@x", When: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	head, _ := repo.Head()
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	w := &Watcher{db: newTestDB(t), log: zap.NewNop(), client: client.New(srv.URL)}
+	tg := &Target{Name: "web", ComponentName: "web", RepoURL: "file://" + dir,
+		Branch: head.Name().Short(), Dockerfile: "Dockerfile", ManifestPath: "-",
+		DeploySpec: `{"namespace":"` + tenantNS + `"}`}
+	if err := w.db.Create(tg).Error; err != nil {
+		t.Fatal(err)
+	}
+	err = w.runPipeline(t.Context(), tg)
+	if err == nil || !errors.Is(err, errBlockedAddress) {
+		t.Fatalf("pipeline err = %v, want the registry refusal", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, h := range hits {
+		if h == "POST /v1/images/pull" || h == "POST /v1/images/build" {
+			t.Errorf("the build node was asked to %s", h)
+		}
 	}
 }

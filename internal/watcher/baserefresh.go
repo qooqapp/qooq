@@ -3,6 +3,7 @@ package watcher
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -58,10 +59,23 @@ func (b *baseRefresher) due(ref string, now time.Time) bool {
 }
 
 // refreshBaseImages pulls the stale bases the Dockerfile at path builds FROM.
-func (w *Watcher) refreshBaseImages(ctx context.Context, path string) {
+//
+// For a shared-node namespace it first refuses a base whose registry is an
+// internal address (dialguard.go), and that fails the build rather than
+// skipping the refresh: the build would pull a missing base itself, so a
+// skipped refresh would not keep the node from contacting the registry. A
+// refusal counts as the repository's failure; a lookup that failed does not
+// (checkImageRegistryAllowed marks it). A FROM built from ARGs is not listed
+// by dockerfileBases and so cannot be checked here.
+func (w *Watcher) refreshBaseImages(ctx context.Context, namespace, path string) error {
 	refs, err := dockerfileBases(path)
 	if err != nil {
-		return // the build reads the same file and reports the real error
+		return nil // the build reads the same file and reports the real error
+	}
+	for _, ref := range refs {
+		if err := checkImageRegistryAllowed(ctx, namespace, ref); err != nil {
+			return fmt.Errorf("FROM %s: %w", ref, err)
+		}
 	}
 	for _, ref := range refs {
 		if !w.baseRefresh.due(ref, time.Now()) {
@@ -77,6 +91,7 @@ func (w *Watcher) refreshBaseImages(ctx context.Context, path string) {
 		}
 		w.log.Info("refreshed base image", zap.String("image", ref))
 	}
+	return nil
 }
 
 // dockerfileBases lists the external images a Dockerfile builds FROM, in

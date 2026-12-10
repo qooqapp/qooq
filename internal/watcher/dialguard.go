@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/distribution/reference"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
+	"go.uber.org/zap"
 
 	"github.com/qooqapp/qooq/pkg/tenancy"
 )
@@ -42,25 +44,70 @@ import (
 var errBlockedAddress = errors.New("resolves to a loopback, private, link-local or otherwise internal address, " +
 	"which this watcher does not connect to for a shared-node namespace")
 
-// cgnatPrefix is RFC 6598 shared address space; on cloud networks it is often
+// 100.64.0.0/10 is RFC 6598 shared address space; on cloud networks it is often
 // where the provider's internal services live. "This network" (0.0.0.0/8) is
 // reachable as the local host on Linux.
+//
+// The rest are ranges that are never a public registry or git host: IETF
+// protocol assignments (192.0.0.0/24), benchmarking (198.18.0.0/15), the
+// reserved 240.0.0.0/4 (broadcast included), deprecated IPv4-compatible IPv6
+// (::/96), deprecated site-local (fec0::/10) and local-use NAT64
+// (64:ff9b:1::/48).
+var blockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("fec0::/10"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+}
+
+// Prefixes that carry an IPv4 address inside an IPv6 one, which the network
+// may translate into a connection to that IPv4 address: well-known NAT64
+// (the last 32 bits) and 6to4 (bits 16-47). The embedded address is judged.
 var (
-	cgnatPrefix       = netip.MustParsePrefix("100.64.0.0/10")
-	thisNetworkPrefix = netip.MustParsePrefix("0.0.0.0/8")
+	nat64Prefix = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour   = netip.MustParsePrefix("2002::/16")
 )
 
 // blockedIP reports whether a tenant connection must not go to ip. IPv4-mapped
-// IPv6 (::ffff:127.0.0.1) is judged as the IPv4 address it is.
+// IPv6 (::ffff:127.0.0.1) is judged as the IPv4 address it is, as are the
+// IPv4 addresses embedded in NAT64 and 6to4 addresses.
 func blockedIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	if !ip.IsValid() {
 		return true
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
+	if ip.Is6() {
+		b := ip.As16()
+		switch {
+		case nat64Prefix.Contains(ip):
+			return blockedIP(netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}))
+		case sixToFour.Contains(ip):
+			return blockedIP(netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}))
+		}
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() ||
-		cgnatPrefix.Contains(ip) || thisNetworkPrefix.Contains(ip)
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
+		return true
+	}
+	for _, p := range blockedPrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// errCannotResolve is a lookup failure as a tenant sees it. The resolver's
+// own error is logged, not returned: Go's resolver names the DNS server it
+// asked, which is an address inside the network.
+func errCannotResolve(host string, err error) error {
+	zap.L().Warn("tenant address check: lookup failed", zap.String("host", host), zap.Error(err))
+	return fmt.Errorf("cannot resolve %s", host)
 }
 
 // checkDialAddress is the Control hook's judgement of "ip:port". A variable
@@ -103,7 +150,15 @@ func guardedDialContext(ctx context.Context, network, address string) (net.Conn,
 	} else {
 		addrs, err = tenantResolver.LookupNetIP(ctx, "ip", host)
 		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", host, err)
+			return nil, errCannotResolve(host, err)
+		}
+	}
+	// Every answer is judged before any is dialled: a name that resolves to
+	// both a public and an internal address is how a rebinding attack
+	// hedges, and dialling in order would connect to whichever came first.
+	for _, ip := range addrs {
+		if errors.Is(checkDialAddress(network, net.JoinHostPort(ip.Unmap().String(), port)), errBlockedAddress) {
+			return nil, fmt.Errorf("host %s %w", host, errBlockedAddress)
 		}
 	}
 	d := &net.Dialer{
@@ -120,9 +175,7 @@ func guardedDialContext(ctx context.Context, network, address string) (net.Conn,
 			return conn, nil
 		}
 		if errors.Is(derr, errBlockedAddress) {
-			// Any internal answer refuses the whole name: a name that
-			// resolves to both a public and an internal address is how a
-			// rebinding attack hedges.
+			// The Control hook: the address actually being connected to.
 			return nil, fmt.Errorf("host %s %w", host, errBlockedAddress)
 		}
 		if firstErr == nil {
@@ -242,24 +295,23 @@ func repoURLFor(t *Target) (string, error) {
 	return guardedSchemePrefix + ep.Protocol + raw[i:], nil
 }
 
-// imageRegistryHost is the registry an image reference is pulled from, by
-// Docker's rule: the first path component is a registry only if it contains
-// a "." or a ":" or is "localhost"; otherwise the image is on Docker Hub and
-// "" is returned. The port, if any, is dropped.
-func imageRegistryHost(ref string) string {
-	ref = strings.TrimSpace(ref)
-	i := strings.IndexByte(ref, '/')
-	if i < 0 {
-		return ""
+// imageRegistryHost is the registry an image reference is pulled from, as
+// Docker decides it (distribution/reference, the parser Docker itself uses:
+// a first component with ".", ":", an upper-case letter, or "localhost" is a
+// registry). Docker Hub is "". The port, if any, is dropped.
+func imageRegistryHost(ref string) (string, error) {
+	named, err := reference.ParseNormalizedNamed(strings.TrimSpace(ref))
+	if err != nil {
+		return "", fmt.Errorf("image reference %q: %w", ref, err)
 	}
-	first := ref[:i]
-	if !strings.ContainsAny(first, ".:") && first != "localhost" {
-		return ""
+	domain := reference.Domain(named)
+	if domain == "docker.io" {
+		return "", nil
 	}
-	if host, _, err := net.SplitHostPort(first); err == nil {
-		return strings.Trim(host, "[]")
+	if host, _, err := net.SplitHostPort(domain); err == nil {
+		return strings.Trim(host, "[]"), nil
 	}
-	return strings.Trim(first, "[]")
+	return strings.Trim(domain, "[]"), nil
 }
 
 // checkImageRegistryAllowed refuses a tenant's image whose registry is, or
@@ -274,7 +326,10 @@ func checkImageRegistryAllowed(ctx context.Context, namespace, ref string) error
 	if !tenancy.IsTenant(namespace) {
 		return nil
 	}
-	host := imageRegistryHost(ref)
+	host, err := imageRegistryHost(ref)
+	if err != nil {
+		return err
+	}
 	if host == "" {
 		return nil // Docker Hub
 	}
@@ -293,7 +348,7 @@ func checkImageRegistryAllowed(ctx context.Context, namespace, ref string) error
 			// blip must not count towards giving the target up. But it is
 			// not let through either — qooqd's own lookup a moment later is
 			// exactly what this check cannot see.
-			return notTheRepository(fmt.Errorf("resolve image registry %s: %w", host, err))
+			return notTheRepository(fmt.Errorf("image registry: %w", errCannotResolve(host, err)))
 		}
 	}
 	for _, ip := range addrs {
