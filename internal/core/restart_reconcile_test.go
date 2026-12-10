@@ -376,10 +376,10 @@ func TestReconcileKeepsFailedOverACreatedContainer(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	changed, err := svc.reconcileAdopt("c1", runtime.ContainerStatus{
+	changed, _, err := svc.reconcileAdopt("c1", runtime.ContainerStatus{
 		ID:    runtime.ContainerID("cid1"),
 		Phase: runtime.PhaseCreating,
-	})
+	}, string("cid1"))
 	if err != nil {
 		t.Fatalf("reconcileAdopt: %v", err)
 	}

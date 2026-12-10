@@ -372,10 +372,10 @@ func TestReconcileAdopt_PatchesWithoutClobberingConcurrentFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changed, err := s.reconcileAdopt(comp.ID, runtime.ContainerStatus{
+	changed, _, err := s.reconcileAdopt(comp.ID, runtime.ContainerStatus{
 		ID:    runtime.ContainerID(fresh.Status.ContainerID),
 		Phase: runtime.PhaseRunning,
-	})
+	}, string(fresh.Status.ContainerID))
 	if err != nil {
 		t.Fatalf("reconcileAdopt: %v", err)
 	}
@@ -400,10 +400,10 @@ func TestReconcileAdopt_NoOpWhenUnchanged(t *testing.T) {
 	comp := mustDeploy(t, s, "web")
 	fresh, _ := st.GetComponent(comp.ID)
 
-	changed, err := s.reconcileAdopt(comp.ID, runtime.ContainerStatus{
+	changed, _, err := s.reconcileAdopt(comp.ID, runtime.ContainerStatus{
 		ID:    runtime.ContainerID(fresh.Status.ContainerID),
 		Phase: fresh.Status.Phase,
-	})
+	}, string(fresh.Status.ContainerID))
 	if err != nil {
 		t.Fatalf("reconcileAdopt: %v", err)
 	}
@@ -429,10 +429,10 @@ func TestReconcileAdopt_DesiredStoppedFailedExitBecomesExited(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changed, err := s.reconcileAdopt(comp.ID, runtime.ContainerStatus{
+	changed, _, err := s.reconcileAdopt(comp.ID, runtime.ContainerStatus{
 		ID:    runtime.ContainerID(fresh.Status.ContainerID),
 		Phase: runtime.PhaseFailed,
-	})
+	}, string(fresh.Status.ContainerID))
 	if err != nil {
 		t.Fatalf("reconcileAdopt: %v", err)
 	}

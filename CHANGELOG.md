@@ -5,6 +5,15 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+## v0.7.11 — 2026-12-10
+
+- An upsert could be reported as a crash and rolled back while the new version ran fine. A
+  reconcile pass that read the record just before the upsert and the containers just after took the
+  old container, stopped by the upsert, for the component's own; the restart manager then
+  "restarted" it, the watcher rolled back, and the rollback failed on a name conflict with the new
+  container. Reconcile now leaves a component alone when its record names another container than
+  the one the pass started from, and prefers the recorded or running container when two share it.
+
 ## v0.7.10 — 2026-12-10
 
 - Deploy skill: uploading to qooq Cloud no longer fails with "this qooq CLI cannot upload to the

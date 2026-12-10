@@ -44,7 +44,9 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		return err
 	}
 
-	byComponentID := make(map[string]runtime.ContainerStatus, len(live))
+	// A component can have two containers for a moment: an upsert creates
+	// the new one before the old one is gone. pickContainer chooses.
+	byComponentID := make(map[string][]runtime.ContainerStatus, len(live))
 	for _, c := range live {
 		if !s.OwnsContainer(c.Labels) {
 			// Another qooqd instance's container sharing this docker host:
@@ -52,17 +54,20 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			continue
 		}
 		if cid := c.Labels[LabelComponentID]; cid != "" {
-			byComponentID[cid] = c
+			byComponentID[cid] = append(byComponentID[cid], c)
 		}
 	}
 
 	known := make(map[string]bool, len(comps))
 	for _, comp := range comps {
 		known[comp.ID] = true
+		// What the record said before the container listing was taken; the
+		// ensure* calls below re-read it, possibly after an upsert.
+		sawCID := comp.Status.ContainerID
 		comp = s.ensureDesiredStateDefault(comp)
 		comp = s.ensureNamespaceDefault(comp)
 
-		cs, ok := byComponentID[comp.ID]
+		cs, ok := pickContainer(byComponentID[comp.ID], sawCID)
 		if !ok {
 			s.reconcileMissing(ctx, comp)
 			continue
@@ -82,9 +87,15 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		// would describe a container that exited days ago as healthy, in the
 		// one place an operator looks to find out.
 		if comp.Status.Phase != cs.Phase || comp.Status.ContainerID != string(cs.ID) {
-			changed, err := s.reconcileAdopt(comp.ID, cs)
+			changed, replaced, err := s.reconcileAdopt(comp.ID, cs, sawCID)
 			if err != nil {
 				return err
+			}
+			if replaced {
+				// An upsert or restart put another container in place after
+				// this pass read the record; what it saw is the outgoing one.
+				// The next pass looks again.
+				continue
 			}
 			if changed {
 				s.log.Info("reconcile: adopted container",
@@ -101,12 +112,33 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		}
 	}
 
-	for cid, c := range byComponentID {
+	for cid, cs := range byComponentID {
 		if !known[cid] {
-			s.adoptOrphan(ctx, cid, c)
+			if c, ok := pickContainer(cs, ""); ok {
+				s.adoptOrphan(ctx, cid, c)
+			}
 		}
 	}
 	return nil
+}
+
+// pickContainer chooses among the containers labelled with one component: the
+// one the record names, else a running one, else the first.
+func pickContainer(cs []runtime.ContainerStatus, recorded string) (runtime.ContainerStatus, bool) {
+	if len(cs) == 0 {
+		return runtime.ContainerStatus{}, false
+	}
+	for _, c := range cs {
+		if recorded != "" && string(c.ID) == recorded {
+			return c, true
+		}
+	}
+	for _, c := range cs {
+		if c.Phase == runtime.PhaseRunning {
+			return c, true
+		}
+	}
+	return cs[0], true
 }
 
 // adoptOrphan attempts to reconstruct and adopt a Component record for a
@@ -295,14 +327,22 @@ func (s *Service) reconcileMissing(ctx context.Context, comp *Component) {
 // clobbers a concurrent write (e.g. HandleEvent or performRestart updating
 // CrashCount/RestartCount/BackoffUntil) with the stale snapshot Reconcile's
 // outer ListComponents call took.
-func (s *Service) reconcileAdopt(id string, cs runtime.ContainerStatus) (bool, error) {
+//
+// sawCID is the ContainerID in the snapshot the pass judged from. When the
+// record names another container now, an upsert or restart replaced it in
+// between and cs may be the container it just stopped: replaced is true and
+// nothing is written.
+func (s *Service) reconcileAdopt(id string, cs runtime.ContainerStatus, sawCID string) (changed, replaced bool, err error) {
 	lock := s.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
 
 	fresh, err := s.store.GetComponent(id)
 	if err != nil {
-		return false, nil
+		return false, false, nil
+	}
+	if fresh.Status.ContainerID != sawCID {
+		return false, true, nil
 	}
 	phase := cs.Phase
 	// The runtime cannot know an exit was operator-intended: a stopped
@@ -324,12 +364,12 @@ func (s *Service) reconcileAdopt(id string, cs runtime.ContainerStatus) (bool, e
 		phase = runtime.PhaseFailed
 	}
 	if fresh.Status.Phase == phase && fresh.Status.ContainerID == string(cs.ID) {
-		return false, nil
+		return false, false, nil
 	}
 	fresh.Status.Phase = phase
 	fresh.Status.ContainerID = string(cs.ID)
 	fresh.UpdatedAt = time.Now()
-	return true, s.store.SaveComponent(fresh)
+	return true, false, s.store.SaveComponent(fresh)
 }
 
 // backfillStartedAt records when an adopted container actually started, for
