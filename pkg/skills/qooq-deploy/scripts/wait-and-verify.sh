@@ -68,6 +68,10 @@ auth_config() {
 local_token() {
   local hp="${1#*://}" host
   hp="${hp%%/*}"
+  # userinfo, query, fragment or a backslash: curl may connect somewhere
+  # other than the host this would cut out, so such an address never gets
+  # the token (http://127.0.0.1:7777@elsewhere goes to elsewhere).
+  case "$hp" in *[@?#\\]*) return 0 ;; esac
   case "$hp" in
     \[*) host="${hp%%]*}"; host="${host#[}" ;;
     *) host="${hp%%:*}" ;;
