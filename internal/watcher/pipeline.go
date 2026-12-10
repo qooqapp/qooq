@@ -250,13 +250,21 @@ func (w *Watcher) fetchSource(t *Target) (dir, revision string, cleanup func(), 
 			cleanup()
 			return "", "", nil, err
 		}
-		return dir, revision, cleanup, nil
+	} else {
+		revision, err = cloneBranch(t, dir, w.gitAuth())
+		if err != nil {
+			cleanup()
+			return "", "", nil, fmt.Errorf("clone: %w", err)
+		}
 	}
 
-	revision, err = cloneBranch(t, dir, w.gitAuth())
-	if err != nil {
+	// Every source, whatever its kind, is checked the same way before any
+	// step reads or writes inside it (symlinkscan.go). The upload branch
+	// already refused such links while extracting; checking again here is
+	// what keeps a third kind of source from forgetting to.
+	if err := checkSourceSymlinks(dir); err != nil {
 		cleanup()
-		return "", "", nil, fmt.Errorf("clone: %w", err)
+		return "", "", nil, err
 	}
 	return dir, revision, cleanup, nil
 }
@@ -411,16 +419,17 @@ func (w *Watcher) runPipeline(ctx context.Context, t *Target) error {
 	// context to a subdirectory. TarDir packs the context directory fresh
 	// right after this, so the generated file is naturally included. The
 	// filename is fixed and watcher-chosen (not user input), so it doesn't
-	// need resolveWithin.
+	// need resolveWithin — but the repo can commit a file (or a symlink) by
+	// that name, so writeGeneratedDockerfile never follows or reuses one.
 	if mf != nil && mf.Build.Template != "" {
 		content, err := renderDockerfile(mf.Build.Template, mf.Build.TemplateVars, dir)
 		if err != nil {
 			return fmt.Errorf("qooq.yaml: build.template: %w", err)
 		}
-		if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile.qooq-generated"), []byte(content), 0o644); err != nil {
+		if err := writeGeneratedDockerfile(contextDir, content); err != nil {
 			return fmt.Errorf("qooq.yaml: write generated Dockerfile: %w", err)
 		}
-		dockerfile = "Dockerfile.qooq-generated"
+		dockerfile = generatedDockerfileName
 	}
 
 	tag := fmt.Sprintf("%s:%s", imageRepo(namespaceOf(t), t.ComponentName), shortSHA(headHash))
@@ -1013,7 +1022,10 @@ func (w *Watcher) loadManifest(cloneDir string, t *Target) (*manifest, error) {
 	if !filepath.IsLocal(p) {
 		return nil, fmt.Errorf("manifest_path %q escapes the repo root", p)
 	}
-	full := filepath.Join(cloneDir, p)
+	full, err := resolveWithin(cloneDir, p)
+	if err != nil {
+		return nil, fmt.Errorf("manifest_path %q: %w", p, err)
+	}
 	fi, err := os.Stat(full)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1021,16 +1033,30 @@ func (w *Watcher) loadManifest(cloneDir string, t *Target) (*manifest, error) {
 		}
 		return nil, fmt.Errorf("stat %s: %w", p, err)
 	}
+	// Only a regular file: a link to /dev/zero stats as size 0 and then
+	// reads forever.
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", p)
+	}
 	// F9 (M17 review): cap manifest size before reading it — yaml.Unmarshal
 	// on an attacker-controlled repo's multi-hundred-MB "qooq.yaml" would
 	// otherwise burn memory/CPU every sweep tick for what is meant to be a
-	// small hand-written config file.
+	// small hand-written config file. The read is capped too: the size
+	// checked above is not necessarily the size read.
 	if fi.Size() > maxManifestBytes {
 		return nil, fmt.Errorf("%s is %d bytes, exceeds the %d byte (1MiB) manifest size limit", p, fi.Size(), maxManifestBytes)
 	}
-	data, err := os.ReadFile(full)
+	f, err := os.Open(full)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", p, err)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxManifestBytes+1))
+	f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", p, err)
+	}
+	if len(data) > maxManifestBytes {
+		return nil, fmt.Errorf("%s exceeds the %d byte (1MiB) manifest size limit", p, maxManifestBytes)
 	}
 	m, err := parseManifest(data)
 	if err != nil {

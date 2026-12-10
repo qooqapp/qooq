@@ -68,7 +68,7 @@ func Detect(dir, app, preferredDockerfile string) (*Detection, error) {
 		d.Kind = "dockerfile"
 		d.Manifest.Build.Dockerfile = preferredDockerfile
 		d.note("the target names %s, using it", preferredDockerfile)
-		if port, ok := readExposedPort(filepath.Join(dir, preferredDockerfile)); ok {
+		if port, ok := readExposedPort(dir, preferredDockerfile); ok {
 			d.Manifest.Run.Ports = []string{strconv.Itoa(port)}
 			d.note("EXPOSE %d, declaring it as a container port", port)
 		}
@@ -81,7 +81,7 @@ func Detect(dir, app, preferredDockerfile string) (*Detection, error) {
 		d.Kind = "dockerfile"
 		d.Manifest.Build.Dockerfile = path
 		d.note("using the repo's own %s", path)
-		if port, ok := readExposedPort(filepath.Join(dir, path)); ok {
+		if port, ok := readExposedPort(dir, path); ok {
 			d.Manifest.Run.Ports = []string{strconv.Itoa(port)}
 			// The note says what was read, not what will be done with it:
 			// whether the port is published depends on who asked for the
@@ -285,7 +285,7 @@ func djangoWSGIModule(dir string) (string, bool) {
 
 func requirementsMention(dir, pkg string) bool {
 	for _, f := range []string{"requirements.txt", "pyproject.toml"} {
-		data, err := os.ReadFile(filepath.Join(dir, f))
+		data, err := readRepoFile(dir, f)
 		if err != nil {
 			continue
 		}
@@ -443,7 +443,7 @@ func detectGo(dir string, d *Detection) (*Detection, error) {
 		d.note("go.mod at the repo root, using the go template")
 	}
 
-	if version, ok := readGoVersion(filepath.Join(dir, "go.mod")); ok {
+	if version, ok := readGoVersion(dir, "go.mod"); ok {
 		vars["go_version"] = version
 		d.note("go.mod requires go %s, pinning the build image to it", version)
 	}
@@ -505,7 +505,7 @@ func detectNode(dir string, d *Detection) (*Detection, error) {
 	vars := map[string]string{}
 
 	var pkg packageJSON
-	if data, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+	if data, err := readRepoFile(dir, "package.json"); err == nil {
 		_ = json.Unmarshal(data, &pkg) // a malformed package.json just means fewer hints
 	}
 
@@ -693,8 +693,8 @@ func findFrontendDir(dir string) (string, bool) {
 var exposeRe = regexp.MustCompile(`(?mi)^\s*EXPOSE\s+(\d+)`)
 
 // readExposedPort returns the first port a Dockerfile EXPOSEs.
-func readExposedPort(path string) (int, bool) {
-	data, err := os.ReadFile(path)
+func readExposedPort(dir, rel string) (int, bool) {
+	data, err := readRepoFile(dir, rel)
 	if err != nil {
 		return 0, false
 	}
@@ -713,8 +713,8 @@ var goDirectiveRe = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+)`)
 
 // readGoVersion reads go.mod's language version. Only major.minor is kept:
 // that is what the golang image tags use.
-func readGoVersion(path string) (string, bool) {
-	data, err := os.ReadFile(path)
+func readGoVersion(dir, rel string) (string, bool) {
+	data, err := readRepoFile(dir, rel)
 	if err != nil {
 		return "", false
 	}
@@ -738,7 +738,7 @@ var cgoDependencies = []string{
 // usually indirect (gorm's sqlite driver pulls mattn's).
 func findCgoDependency(dir string) (string, bool) {
 	for _, file := range []string{"go.mod", "go.sum"} {
-		data, err := os.ReadFile(filepath.Join(dir, file))
+		data, err := readRepoFile(dir, file)
 		if err != nil {
 			continue
 		}

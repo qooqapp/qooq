@@ -5,6 +5,13 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Watcher: a build now fails right after the clone (or upload, or stack repo fetch) when the source
+  contains a symlink that resolves outside it, naming the link. Such a link could make the build
+  write the generated Dockerfile, or read `qooq.yaml` and detection hints, outside the clone. Links
+  that stay inside the source (`node_modules/.bin` and the like) work as before. The manifest read,
+  the generated-Dockerfile write and project-type detection (`qooq init` too) also refuse
+  non-regular files and links out of the project on their own.
+
 ## v0.7.11 — 2026-12-10
 
 - An upsert could be reported as a crash and rolled back while the new version ran fine. A

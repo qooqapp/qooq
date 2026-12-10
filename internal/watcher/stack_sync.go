@@ -71,6 +71,9 @@ func (w *Watcher) syncStackManifest(stack *Stack) (*stackManifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("clone stack repo: %w", err)
 	}
+	if err := checkSourceSymlinks(dir); err != nil {
+		return nil, fmt.Errorf("stack repo: %w", err)
+	}
 
 	data, err := readStackManifestFile(dir, stack.ManifestPath)
 	if err != nil {
@@ -119,6 +122,9 @@ func readStackManifestFile(cloneDir, path string) ([]byte, error) {
 			return nil, fmt.Errorf("%s not found in the repo", path)
 		}
 		return nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
 	if fi.Size() > maxManifestBytes {
 		return nil, fmt.Errorf("%s is %d bytes, exceeds the %d byte limit", path, fi.Size(), maxManifestBytes)
