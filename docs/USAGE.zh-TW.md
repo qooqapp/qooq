@@ -363,6 +363,16 @@ log 在 `<data 檔旁>/qooq-proc/<id>/stdout.log`。
 
 ## Auth 與存取控制
 
+**`qooq up` 自動開啟認證。**第一次執行時產生隨機 token 寫進 `~/.qooq/token`
+（`$QOOQ_HOME/token`，權限 0600），並用它啟動 qooqd 與 watcher（`QOOQ_TOKEN`、
+`QOOQ_WATCHER_HTTP_TOKEN`、`QOOQ_WATCHER_QOOQD_TOKEN`）；`qooq service install` 把同一個 token
+放進服務設定，只有你讀得到。CLI 指令會自動帶上這個 token，**但只送往 loopback 位址**
+（`127.0.0.1`、`localhost`、`::1`），遠端 `--addr` 絕不會收到。你自己 export 的 token
+（`QOOQ_TOKEN`、`QOOQ_WATCHER_TOKEN`…）仍然優先。舊版 qooq 起的 stack 在
+`qooq down && qooq up` 之前維持無認證。
+
+手動起 daemon：
+
 ```bash
 bin/qooqd ... -token s3cret                # 或 QOOQ_TOKEN env
 bin/qooq --token s3cret component ls       # CLI 帶 token（或 QOOQ_TOKEN env）
@@ -372,9 +382,11 @@ watcher 同理：`QOOQ_WATCHER_HTTP_TOKEN`（API auth）與 `QOOQ_WATCHER_SECRET
 （credential 落盤加密），CLI 端用 `--watcher-token`/`QOOQ_WATCHER_TOKEN`。
 
 > [!IMPORTANT]
-> 不設 token = 完全無驗證（只 bind localhost）。**`QOOQ_WATCHER_HTTP_TOKEN` 與
-> `QOOQ_WATCHER_SECRET_KEY` 兩個至少設一個**，否則 `GET /v1/backup` 拿得到明文
-> credential。
+> 不設 token 只允許綁 loopback。qooqd 的 `-listen` 不是 loopback（例如 `0.0.0.0`）或設了
+> `-allowed-hosts` 卻沒有 token 時拒絕啟動；watcher 的 `http.host`／`http.allowed_hosts` 沒有
+> `QOOQ_WATCHER_HTTP_TOKEN` 時同樣拒絕：沒有 token 時擋在 API 前面的 Host header 檢查只擋得住瀏覽器，
+> 擋不住其他 client。沒有 token 時也**務必設 `QOOQ_WATCHER_SECRET_KEY`**，否則 `GET /v1/backup`
+> 拿得到明文 credential。
 
 ### 容器資源上限（operator 旗標）
 

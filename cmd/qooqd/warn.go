@@ -1,36 +1,38 @@
 package main
 
 import (
-	"log/slog"
+	"fmt"
 	"net"
 	"strings"
 )
 
-// warnExposedWithoutAuth says something at startup when qooqd is bound past
-// loopback with no bearer token.
+// checkAuthExposure refuses to start qooqd when its API would be reachable
+// by someone other than this machine's own user with no bearer token.
 //
-// Nothing is actually wide open in that state: with auth disabled the router
-// mounts a Host-header guard that only accepts the localhost forms of -listen,
-// so a request arriving as http://192.168.0.5:7777/ is refused. But silence
-// here is wrong in both directions. An operator who binds 0.0.0.0 expecting it
-// to work gets 403 from every remote client with nothing explaining why; and
-// the obvious way to "fix" that — adding the address to -allowed-hosts —
-// removes the last thing standing in front of an API that builds and runs
-// arbitrary images. Both cases deserve a line in the log at the moment the
-// decision is made, rather than an hour later in someone else's debugging.
-func warnExposedWithoutAuth(log *slog.Logger, listenAddr, token string, extraHosts []string) {
-	if token != "" || isLoopbackListen(listenAddr) {
-		return
+// The API builds and runs arbitrary images and bind-mounts arbitrary host
+// paths, so whoever can call it has root on the host. With no token, the only
+// thing in front of it is a Host-header guard, and that guard only stops
+// browsers: any other client sets whatever Host header it likes. So binding
+// past loopback without a token is open to the whole network, and widening
+// the guard with -allowed-hosts is an explicit request for exactly that.
+// Both used to start with a warning; neither is a configuration anyone should
+// be running, so both are now refused at startup with the way out.
+func checkAuthExposure(listenAddr, token string, extraHosts []string) error {
+	if token != "" {
+		return nil
+	}
+	const fix = "set a token with -token or QOOQ_TOKEN (for example QOOQ_TOKEN=$(openssl rand -hex 32)) and give the same token to clients"
+	if !isLoopbackListen(listenAddr) {
+		return fmt.Errorf("refusing to start: -listen %s is reachable from other machines and no token is set; "+
+			"anyone who can reach it could run containers with full access to this host. "+
+			"To fix it, %s, or listen on 127.0.0.1", listenAddr, fix)
 	}
 	if len(extraHosts) > 0 {
-		log.Warn("listening past loopback with no token and a Host allowlist: these hosts reach an API that can build and run arbitrary images, with no authentication",
-			"addr", listenAddr, "allowed_hosts", strings.Join(extraHosts, ","),
-			"fix", "set -token or QOOQ_TOKEN")
-		return
+		return fmt.Errorf("refusing to start: -allowed-hosts (%s) is set but no token is; "+
+			"the Host-header check only stops browsers, so those names would reach an API that can run containers "+
+			"with full access to this host, unauthenticated. To fix it, %s", strings.Join(extraHosts, ","), fix)
 	}
-	log.Warn("listening past loopback with no token: remote requests will be refused by the Host-header guard",
-		"addr", listenAddr,
-		"fix", "set -token or QOOQ_TOKEN to serve them (adding -allowed-hosts instead leaves the API unauthenticated)")
+	return nil
 }
 
 // isLoopbackListen reports whether a listen address can only be reached from
@@ -54,6 +56,6 @@ func isLoopbackListen(addr string) bool {
 		return ip.IsLoopback()
 	}
 	// A hostname that is not "localhost" is resolved by the listener, not here;
-	// treat it as reachable so the warning errs toward being shown.
+	// treat it as reachable so the check errs toward refusing.
 	return false
 }

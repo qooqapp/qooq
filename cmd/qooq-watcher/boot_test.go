@@ -140,6 +140,43 @@ func TestASeparateBuildNodeWithARegistryStarts(t *testing.T) {
 	}
 }
 
+// Bound past loopback with no token, the watcher API is open to anyone who
+// can reach the machine (the Host guard stops browsers only). It must refuse
+// to start and say how to set the token.
+func TestAnExposedWatcherWithoutATokenDoesNotStart(t *testing.T) {
+	exited, out := bootWatcher(t, map[string]string{
+		"QOOQ_WATCHER_HTTP_HOST": "0.0.0.0",
+	})
+	if !exited {
+		t.Fatalf("the watcher started:\n%s", out)
+	}
+	if !strings.Contains(out, "QOOQ_WATCHER_HTTP_TOKEN") {
+		t.Errorf("the refusal does not name QOOQ_WATCHER_HTTP_TOKEN:\n%s", out)
+	}
+}
+
+// A Host allowlist without a token is the same exposure by another route.
+func TestAnAllowlistWithoutATokenDoesNotStart(t *testing.T) {
+	exited, out := bootWatcher(t, map[string]string{
+		"QOOQ_WATCHER_HTTP_ALLOWED_HOSTS": "qooq.lan:7778",
+	})
+	if !exited {
+		t.Fatalf("the watcher started:\n%s", out)
+	}
+}
+
+// The same allowlist with a token starts: the refusal is about the missing
+// token, not about the allowlist.
+func TestAnAllowlistWithATokenStarts(t *testing.T) {
+	exited, out := bootWatcher(t, map[string]string{
+		"QOOQ_WATCHER_HTTP_ALLOWED_HOSTS": "qooq.lan:7778",
+		"QOOQ_WATCHER_HTTP_TOKEN":         "boot-test-token",
+	})
+	if exited {
+		t.Fatalf("the watcher did not start:\n%s", out)
+	}
+}
+
 func filepathTemp() (string, error) { return os.MkdirTemp("", "qooq-watcher-boot-") }
 
 func TestMain(m *testing.M) {

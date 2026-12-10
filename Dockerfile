@@ -29,7 +29,7 @@ COPY --from=build /out/qooqd /usr/local/bin/
 VOLUME /data
 EXPOSE 7777
 ENTRYPOINT ["qooqd"]
-# 容器內必須 bind 0.0.0.0（預設 127.0.0.1 外面連不到）；務必配 QOOQ_TOKEN
+# 容器內必須 bind 0.0.0.0（預設 127.0.0.1 外面連不到）；沒設 QOOQ_TOKEN 時 qooqd 拒絕啟動
 CMD ["-listen", "0.0.0.0:7777", "-data", "/data/qooq.db", "-backup-dir", "/data/backups"]
 
 # ---- qooq-watcher（GitOps service） ----
@@ -38,6 +38,7 @@ FROM alpine:3.22 AS qooq-watcher
 # （本機 bare repo 做 e2e 會用到，見 docker-compose.e2e.yml）
 RUN apk add --no-cache ca-certificates git
 COPY --from=build /out/qooq-watcher /usr/local/bin/
+# bind 0.0.0.0：沒設 QOOQ_WATCHER_HTTP_TOKEN 時 watcher 拒絕啟動（或另設 QOOQ_WATCHER_HTTP_HOST=127.0.0.1）
 ENV QOOQ_WATCHER_HTTP_HOST=0.0.0.0 \
     QOOQ_WATCHER_SQLITE_PATH=/data/watcher.db \
     QOOQ_WATCHER_ARTIFACTS_DIR=/data/artifacts \

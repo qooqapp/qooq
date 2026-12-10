@@ -119,6 +119,10 @@ const (
 	// localhost forms of http.port are always allowed; this widens that set
 	// for proxy/non-localhost access. Ignored entirely when a token is set.
 	configHTTPAllowedHosts = "http.allowed_hosts"
+	// configHTTPHost is the http_server module's bind host (cmd/qooq-watcher
+	// defaults it to 127.0.0.1). Read here only to refuse an exposed bind
+	// without a token (exposure.go).
+	configHTTPHost = "http.host"
 
 	// configGitKnownHosts (P1-9), when non-empty, points ssh-key clones at a
 	// known_hosts file for host key verification. Empty (the default) leaves
@@ -480,19 +484,26 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 	}
 
 	m.httpToken = viper.GetString(configHTTPToken)
-	if m.httpToken == "" {
-		m.log.Warn("watcher API has no auth token configured (QOOQ_WATCHER_HTTP_TOKEN); localhost-only binding + Host guard are the only protection")
-	}
 
 	// Host-header allowlist for the no-auth drive-by guard: the localhost
 	// forms of the bound port, plus any extras from http.allowed_hosts.
 	m.allowedHosts = defaultAllowedHosts(viper.GetInt("http.port"))
+	var extraHosts []string
 	if extra := viper.GetString(configHTTPAllowedHosts); extra != "" {
 		for _, h := range strings.Split(extra, ",") {
 			if h = strings.TrimSpace(h); h != "" {
-				m.allowedHosts = append(m.allowedHosts, h)
+				extraHosts = append(extraHosts, h)
 			}
 		}
+	}
+	m.allowedHosts = append(m.allowedHosts, extraHosts...)
+	// Before any /v1 route is registered: a refused watcher must not have
+	// served one request first.
+	if err := checkAuthExposure(viper.GetString(configHTTPHost), m.httpToken, extraHosts); err != nil {
+		return fmt.Errorf("watcher: %w", err)
+	}
+	if m.httpToken == "" {
+		m.log.Warn("watcher API has no auth token configured (QOOQ_WATCHER_HTTP_TOKEN); it is bound to loopback, so only programs on this machine can reach it")
 	}
 
 	m.sshKnownHosts = viper.GetString(configGitKnownHosts)

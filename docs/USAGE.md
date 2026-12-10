@@ -363,6 +363,16 @@ Logs are at `<next to the data file>/qooq-proc/<id>/stdout.log`.
 
 ## Auth and access control
 
+**`qooq up` turns auth on by itself.** On first run it writes a random token to `~/.qooq/token`
+(`$QOOQ_HOME/token`, mode 0600) and starts qooqd and the watcher with it (`QOOQ_TOKEN`,
+`QOOQ_WATCHER_HTTP_TOKEN`, `QOOQ_WATCHER_QOOQD_TOKEN`); `qooq service install` bakes the same
+token into the service, readable by you only. CLI commands send that token on their own, **but only
+to a loopback address** (`127.0.0.1`, `localhost`, `::1`); a remote `--addr` never receives it. Tokens
+you export yourself (`QOOQ_TOKEN`, `QOOQ_WATCHER_TOKEN`, ...) still win. A stack started by an older
+qooq keeps running without auth until `qooq down && qooq up`.
+
+Running the daemons by hand:
+
 ```bash
 bin/qooqd ... -token s3cret                # or the QOOQ_TOKEN env var
 bin/qooq --token s3cret component ls       # the CLI passes the token (or the QOOQ_TOKEN env var)
@@ -372,9 +382,11 @@ The watcher works the same way: `QOOQ_WATCHER_HTTP_TOKEN` (API auth) and `QOOQ_W
 (encrypts credentials on disk); on the CLI side use `--watcher-token`/`QOOQ_WATCHER_TOKEN`.
 
 > [!IMPORTANT]
-> No token = no authentication at all (it only binds localhost). **Set at least one of `QOOQ_WATCHER_HTTP_TOKEN` and
-> `QOOQ_WATCHER_SECRET_KEY`**, otherwise `GET /v1/backup` returns plaintext
-> credentials.
+> No token is only allowed on loopback. qooqd refuses to start with a non-loopback `-listen`
+> (for example `0.0.0.0`) or with `-allowed-hosts` unless a token is set, and the watcher does the same
+> for `http.host` / `http.allowed_hosts` without `QOOQ_WATCHER_HTTP_TOKEN`: the Host-header check that
+> guards a token-less API stops browsers, not other clients. Without a token, also **set
+> `QOOQ_WATCHER_SECRET_KEY`**, otherwise `GET /v1/backup` returns plaintext credentials.
 
 ### Container resource limits (operator flags)
 

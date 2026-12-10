@@ -33,13 +33,13 @@ import (
 func main() {
 	listen := flag.String("listen", "127.0.0.1:7777", "HTTP listen address")
 	dataPath := flag.String("data", "qooq.db", "bbolt data file path")
-	tokenFlag := flag.String("token", "", "bearer token required for /v1 API access, except /healthz (default: QOOQ_TOKEN env; empty disables auth)")
+	tokenFlag := flag.String("token", "", "bearer token required for /v1 API access, except /healthz (default: QOOQ_TOKEN env; empty disables auth, which is only allowed on a loopback -listen)")
 	runtimeFlag := flag.String("runtime", "docker", "container runtime backend: docker or process")
 	procDirFlag := flag.String("proc-dir", "", "process runtime instance state directory (default: qooq-proc next to -data; only used when -runtime=process)")
 	backupDirFlag := flag.String("backup-dir", "", "if set, periodically snapshot the datastore into this directory (default: QOOQ_BACKUP_DIR env; empty disables automatic backups)")
 	backupIntervalFlag := flag.Duration("backup-interval", time.Hour, "interval between automatic backups (default: QOOQ_BACKUP_INTERVAL env, else 1h)")
 	backupKeepFlag := flag.Int("backup-keep", 5, "number of newest automatic backups to retain (default: QOOQ_BACKUP_KEEP env, else 5)")
-	allowedHostsFlag := flag.String("allowed-hosts", "", "comma-separated extra Host header values accepted when auth is disabled (default: QOOQ_ALLOWED_HOSTS env; localhost forms of -listen are always allowed)")
+	allowedHostsFlag := flag.String("allowed-hosts", "", "deprecated: extra Host header values for the no-auth Host guard (default: QOOQ_ALLOWED_HOSTS env). Setting it without a token now refuses to start, and with a token the guard is off, so it has no remaining effect; use -token instead")
 	// Build policy. Set on the daemon, not per request: what submits a build
 	// on a shared node is a repository you do not control, and a limit the submitter can
 	// raise is not a limit.
@@ -142,7 +142,10 @@ func main() {
 		}
 	}
 
-	warnExposedWithoutAuth(log, *listen, token, extraHosts)
+	if err := checkAuthExposure(*listen, token, extraHosts); err != nil {
+		log.Error(err.Error())
+		os.Exit(2)
+	}
 
 	// The address components are advertised on. Detection is a heuristic and
 	// gets it wrong on machines with VPNs or several NICs, so the choice is

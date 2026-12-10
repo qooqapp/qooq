@@ -11,6 +11,15 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   that stay inside the source (`node_modules/.bin` and the like) work as before. The manifest read,
   the generated-Dockerfile write and project-type detection (`qooq init` too) also refuse
   non-regular files and links out of the project on their own.
+- Auth is required whenever the API is reachable from other machines. qooqd now refuses to start
+  when `-listen` is not loopback (for example `0.0.0.0`) or `-allowed-hosts` is set and no token is
+  configured; the watcher does the same for `http.host` / `http.allowed_hosts` without
+  `QOOQ_WATCHER_HTTP_TOKEN`. The Host-header check that guards a token-less API only stops
+  browsers, so these setups were open to anyone on the network; the old startup warning also
+  wrongly said remote requests would be refused. Loopback without a token still starts. With
+  `qooq up` (qooq-cli) a local install now gets a token by default.
+- Deploy skill: `wait-and-verify.sh` sends the token `qooq up` keeps in `$QOOQ_HOME/token` when
+  `QOOQ_TOKEN` / `QOOQ_WATCHER_TOKEN` are unset and the address is loopback, like the CLI.
 
 ## v0.7.11 — 2026-12-10
 

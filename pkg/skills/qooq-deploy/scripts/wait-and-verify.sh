@@ -50,8 +50,9 @@ WADDR="${QOOQ_WATCHER_ADDR:-http://127.0.0.1:7778}"
 # --- talking to the daemons ---
 # Both daemons may require a bearer token. The variables are the ones the qooq
 # CLI reads (QOOQ_TOKEN for qooqd, QOOQ_WATCHER_TOKEN for the watcher), so this
-# script authenticates exactly when the CLI would; unset means no header, for a
-# daemon started without auth.
+# script authenticates exactly when the CLI would: unset falls back to the
+# token file `qooq up` writes, for a loopback address only (local_token), and
+# otherwise sends no header, for a daemon started without auth.
 #
 # The header goes to curl through a config on a file descriptor, not on the
 # command line, so the token does not show up in `ps`.
@@ -59,6 +60,22 @@ auth_config() {
   [ -n "$1" ] || return 0
   local t="${1//\\/\\\\}"; t="${t//\"/\\\"}"
   printf 'header = "Authorization: Bearer %s"\n' "$t"
+}
+
+# local_token <url> -- prints the token `qooq up` keeps in $QOOQ_HOME/token,
+# but only when <url> is on this machine. Same rule as the CLI: that token
+# never goes to a remote address, whatever QOOQ_ADDR says.
+local_token() {
+  local hp="${1#*://}" host
+  hp="${hp%%/*}"
+  case "$hp" in
+    \[*) host="${hp%%]*}"; host="${host#[}" ;;
+    *) host="${hp%%:*}" ;;
+  esac
+  case "$host" in 127.0.0.1|localhost|::1) ;; *) return 0 ;; esac
+  local f="${QOOQ_HOME:-$HOME/.qooq}/token"
+  [ -r "$f" ] && head -n 1 "$f" | tr -d '\r\n '
+  return 0
 }
 
 # fetch <qooqd|watcher> <url> [curl args...] -- sets RESP to the body.
@@ -72,6 +89,7 @@ fetch() {
   local who="$1" url="$2" tok var out code; shift 2
   if [ "$who" = watcher ]; then tok="${QOOQ_WATCHER_TOKEN:-}"; var=QOOQ_WATCHER_TOKEN
   else tok="${QOOQ_TOKEN:-}"; var=QOOQ_TOKEN; fi
+  [ -n "$tok" ] || tok=$(local_token "$url")
   out=$(curl -s -m 10 -w '\n%{http_code}' -K <(auth_config "$tok") "$@" "$url" 2>/dev/null)
   code="${out##*$'\n'}"
   RESP="${out%$'\n'*}"
@@ -290,7 +308,7 @@ for t in json.load(sys.stdin):
         # The one-line error is a summary; the compiler error or missing
         # package is in the build output. -f, not fetch: a target that failed
         # before building has no output (404), and that is not a second failure.
-        blog=$(curl -sf -m 10 -K <(auth_config "${QOOQ_WATCHER_TOKEN:-}") "$WADDR/v1/targets/$TARGET/build-log" 2>/dev/null)
+        blog=$(curl -sf -m 10 -K <(auth_config "${QOOQ_WATCHER_TOKEN:-$(local_token "$WADDR")}") "$WADDR/v1/targets/$TARGET/build-log" 2>/dev/null)
         if [ -n "$blog" ]; then
           echo "--- last 40 lines of the build output (all of it: qooq watch build-log ${TARGET}) ---"
           printf '%s\n' "$blog" | tail -40

@@ -1,10 +1,12 @@
 package main
 
 import (
-	"bytes"
-	"log/slog"
+	"context"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIsLoopbackListen(t *testing.T) {
@@ -27,45 +29,71 @@ func TestIsLoopbackListen(t *testing.T) {
 	}
 }
 
-func warnOutput(t *testing.T, listenAddr, token string, extraHosts []string) string {
-	t.Helper()
-	var buf bytes.Buffer
-	warnExposedWithoutAuth(slog.New(slog.NewTextHandler(&buf, nil)), listenAddr, token, extraHosts)
-	return buf.String()
+// TestCheckAuthExposure is the startup rule: no token is only allowed when
+// nothing but this machine can reach the API.
+func TestCheckAuthExposure(t *testing.T) {
+	cases := []struct {
+		name       string
+		listen     string
+		token      string
+		extraHosts []string
+		refused    bool
+	}{
+		{"loopback, no token: starts", "127.0.0.1:7777", "", nil, false},
+		{"localhost, no token: starts", "localhost:7777", "", nil, false},
+		{"0.0.0.0, no token: refused", "0.0.0.0:7777", "", nil, true},
+		{"every interface, no token: refused", ":7777", "", nil, true},
+		{"LAN address, no token: refused", "203.0.113.5:7777", "", nil, true},
+		{"0.0.0.0 with a token: starts", "0.0.0.0:7777", "s3cret", nil, false},
+		{"allowlist without a token: refused", "127.0.0.1:7777", "", []string{"qooq.lan:7777"}, true},
+		{"allowlist with a token: starts", "0.0.0.0:7777", "s3cret", []string{"qooq.lan:7777"}, false},
+	}
+	for _, c := range cases {
+		err := checkAuthExposure(c.listen, c.token, c.extraHosts)
+		if (err != nil) != c.refused {
+			t.Errorf("%s: err = %v, want refused=%v", c.name, err, c.refused)
+			continue
+		}
+		if err == nil {
+			continue
+		}
+		// The refusal has to say how to get out of it.
+		if !strings.Contains(err.Error(), "QOOQ_TOKEN") {
+			t.Errorf("%s: refusal does not name QOOQ_TOKEN: %v", c.name, err)
+		}
+		// It used to claim remote requests would be refused by the Host
+		// guard; that is only true for browsers, so it must not come back.
+		if strings.Contains(err.Error(), "will be refused") {
+			t.Errorf("%s: message repeats the old Host-guard claim: %v", c.name, err)
+		}
+	}
 }
 
-func TestWarnExposedWithoutAuthStaysQuietWhenSafe(t *testing.T) {
-	if out := warnOutput(t, "127.0.0.1:7777", "", nil); out != "" {
-		t.Errorf("loopback with no token needs no warning, got: %s", out)
+// TestQooqdRefusesToStartExposedWithoutToken runs the real binary: the check
+// only matters if main actually stops on it, before docker or the store are
+// touched.
+func TestQooqdRefusesToStartExposedWithoutToken(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds qooqd")
 	}
-	if out := warnOutput(t, "0.0.0.0:7777", "s3cret", nil); out != "" {
-		t.Errorf("a token is the fix, so warning after it is set is noise, got: %s", out)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "qooqd")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
 	}
-}
-
-func TestWarnExposedWithoutAuthWarnsOnExposure(t *testing.T) {
-	out := warnOutput(t, "0.0.0.0:7777", "", nil)
-	if !strings.Contains(out, "level=WARN") {
-		t.Fatalf("binding past loopback with no token must warn, got: %s", out)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-listen", "0.0.0.0:0", "-data", filepath.Join(dir, "qooq.db"), "-instance", "authtest")
+	cmd.Env = []string{"HOME=" + dir, "PATH=/usr/bin:/bin", "DOCKER_HOST=unix:///nonexistent.sock"}
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("qooqd did not exit:\n%s", out)
 	}
-	// The reader has to learn that requests get refused, not just that
-	// something is off.
-	if !strings.Contains(out, "refused") {
-		t.Errorf("warning should say remote requests are refused, got: %s", out)
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 2 {
+		t.Fatalf("want exit 2, got %v:\n%s", err, out)
 	}
-}
-
-func TestWarnExposedWithoutAuthWarnsHarderWithAllowlist(t *testing.T) {
-	out := warnOutput(t, "0.0.0.0:7777", "", []string{"192.168.0.5:7777"})
-	if !strings.Contains(out, "level=WARN") {
-		t.Fatalf("expected a warning, got: %s", out)
-	}
-	// This is the genuinely open configuration: the message must name what is
-	// reachable, not repeat the milder "requests will be refused" line.
-	if strings.Contains(out, "refused") {
-		t.Errorf("with an allowlist, requests are not refused — wrong message: %s", out)
-	}
-	if !strings.Contains(out, "arbitrary images") {
-		t.Errorf("warning should say what an unauthenticated caller can do, got: %s", out)
+	if !strings.Contains(string(out), "refusing to start") || !strings.Contains(string(out), "QOOQ_TOKEN") {
+		t.Errorf("refusal does not explain itself:\n%s", out)
 	}
 }
