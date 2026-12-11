@@ -35,7 +35,7 @@ func TestTenantARGImageIsExpandedAndChecked(t *testing.T) {
 	for name, dockerfile := range cases {
 		t.Run(name, func(t *testing.T) {
 			withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
-			err, hits := tenantBuild(t, dockerfile)
+			hits, err := tenantBuild(t, dockerfile)
 			if err == nil || !errors.Is(err, errBlockedAddress) {
 				t.Fatalf("pipeline err = %v, want the registry refusal", err)
 			}
@@ -60,7 +60,7 @@ func TestTenantUnresolvableARGImageIsRefused(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			withResolver(t, lookupForbidden{t})
-			err, hits := tenantBuild(t, c.dockerfile)
+			hits, err := tenantBuild(t, c.dockerfile)
 			if err == nil || !strings.Contains(err.Error(), c.line) {
 				t.Fatalf("pipeline err = %v, want a refusal naming %q", err, c.line)
 			}
@@ -74,7 +74,7 @@ func TestTenantUnresolvableARGImageIsRefused(t *testing.T) {
 // A resolvable ARG naming a public image still builds.
 func TestTenantARGImageOnDockerHubBuilds(t *testing.T) {
 	withResolver(t, lookupForbidden{t})
-	err, hits := tenantBuild(t, "ARG V=3.20\nARG STAGE=build\nFROM alpine:$V AS build\nFROM ${STAGE}\n")
+	hits, err := tenantBuild(t, "ARG V=3.20\nARG STAGE=build\nFROM alpine:$V AS build\nFROM ${STAGE}\n")
 	if !builtImage(hits) {
 		t.Fatalf("the build never started (err %v, hits %v)", err, hits)
 	}
@@ -103,7 +103,7 @@ func TestNonTenantARGImageIsUnchanged(t *testing.T) {
 func TestTenantUnreadableDockerfileFailsClosed(t *testing.T) {
 	withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
 	dockerfile := "# " + strings.Repeat("x", 2<<20) + "\nFROM reg.example.test:5000/x\n"
-	err, hits := tenantBuild(t, dockerfile)
+	hits, err := tenantBuild(t, dockerfile)
 	if err == nil || !strings.Contains(err.Error(), "could not read it to check the images") {
 		t.Fatalf("pipeline err = %v, want the unreadable-Dockerfile refusal", err)
 	}

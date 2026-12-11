@@ -191,7 +191,7 @@ func TestTenantImageDeployAPIHonoursTheAllowlist(t *testing.T) {
 // services: a service image off the list is refused without a lookup; one on
 // the list still goes through the address check.
 func TestTenantServiceImageHonoursTheAllowlist(t *testing.T) {
-	run := func(t *testing.T, image string) (error, *daemonStub) {
+	run := func(t *testing.T, image string) (*daemonStub, error) {
 		d := &daemonStub{}
 		w := testWatcherWithDB(t)
 		w.client = d.start(t)
@@ -203,7 +203,7 @@ func TestTenantServiceImageHonoursTheAllowlist(t *testing.T) {
 		mf := &manifest{Services: map[string]manifestService{"db": {Type: "postgres", Image: image}}}
 		_, _, err := w.applyServicesTopology(context.Background(), tg, mf, "acme--prod", "",
 			newInterpolationScope(w.newSecretResolver("acme--prod")))
-		return err, d
+		return d, err
 	}
 	noActions := func(t *testing.T, d *daemonStub) {
 		for _, r := range d.requests {
@@ -215,7 +215,7 @@ func TestTenantServiceImageHonoursTheAllowlist(t *testing.T) {
 	}
 	t.Run("off the list", func(t *testing.T) {
 		withResolver(t, lookupForbidden{t})
-		err, d := run(t, "other.example.test/postgres:16")
+		d, err := run(t, "other.example.test/postgres:16")
 		if err == nil || !strings.Contains(err.Error(), `registry "other.example.test" `+notAllowed) {
 			t.Fatalf("err = %v, want the allowlist refusal", err)
 		}
@@ -223,7 +223,7 @@ func TestTenantServiceImageHonoursTheAllowlist(t *testing.T) {
 	})
 	t.Run("on the list, internal address", func(t *testing.T) {
 		withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
-		err, d := run(t, "reg.example.test/postgres:16")
+		d, err := run(t, "reg.example.test/postgres:16")
 		if err == nil || !errors.Is(err, errBlockedAddress) {
 			t.Fatalf("err = %v, want the address refusal", err)
 		}
@@ -247,7 +247,7 @@ func TestTenantDockerfileImagesHonourTheAllowlist(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Only the listed registry may be looked up.
 			withResolver(t, mapResolver{"ghcr.io": {netip.MustParseAddr("203.0.113.10")}})
-			err, hits := tenantBuild(t, c.dockerfile, allow("ghcr.io"))
+			hits, err := tenantBuild(t, c.dockerfile, allow("ghcr.io"))
 			if err == nil || !strings.Contains(err.Error(), `registry "`+c.registry+`" `+notAllowed) {
 				t.Fatalf("pipeline err = %v, want the allowlist refusal", err)
 			}
@@ -258,7 +258,7 @@ func TestTenantDockerfileImagesHonourTheAllowlist(t *testing.T) {
 	}
 	t.Run("allowed", func(t *testing.T) {
 		withResolver(t, mapResolver{"ghcr.io": {netip.MustParseAddr("203.0.113.10")}})
-		err, hits := tenantBuild(t, "FROM ghcr.io/a/base:1\nFROM nginx\nCOPY --from=ghcr.io/a/x /a /b\n",
+		hits, err := tenantBuild(t, "FROM ghcr.io/a/base:1\nFROM nginx\nCOPY --from=ghcr.io/a/x /a /b\n",
 			allow("ghcr.io", "docker.io"))
 		if !builtImage(hits) {
 			t.Fatalf("the build never started (err %v, hits %v)", err, hits)

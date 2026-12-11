@@ -518,9 +518,9 @@ func TestTenantBaseImageOnAnInternalRegistryFailsTheBuild(t *testing.T) {
 }
 
 // tenantBuild runs the pipeline for a tenant target whose Dockerfile is
-// dockerfile, against a build node that answers everything, and returns the
-// pipeline's error and what the build node was asked.
-func tenantBuild(t *testing.T, dockerfile string, setup ...func(*Watcher)) (error, []string) {
+// dockerfile, against a build node that answers everything, and returns what the
+// build node was asked and the pipeline's error.
+func tenantBuild(t *testing.T, dockerfile string, setup ...func(*Watcher)) ([]string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	repo, err := git.PlainInit(dir, false)
@@ -567,14 +567,14 @@ func tenantBuild(t *testing.T, dockerfile string, setup ...func(*Watcher)) (erro
 	err = w.runPipeline(t.Context(), tg)
 	mu.Lock()
 	defer mu.Unlock()
-	return err, append([]string(nil), hits...)
+	return append([]string(nil), hits...), err
 }
 
 // The classic builder pulls the image a COPY --from names when it is not a
 // stage: checked like a FROM.
 func TestTenantCopyFromAnInternalRegistryFailsTheBuild(t *testing.T) {
 	withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
-	err, hits := tenantBuild(t, "FROM alpine:3.20\nCOPY --from=reg.example.test:5000/x /a /b\n")
+	hits, err := tenantBuild(t, "FROM alpine:3.20\nCOPY --from=reg.example.test:5000/x /a /b\n")
 	if err == nil || !errors.Is(err, errBlockedAddress) {
 		t.Fatalf("pipeline err = %v, want the registry refusal", err)
 	}
@@ -592,7 +592,7 @@ func TestTenantCopyFromAStageIsNotChecked(t *testing.T) {
 	// lookupForbidden fails the test on any DNS lookup. (A stage name has no
 	// "/", so even mistaken for an image it would parse as Docker Hub; the
 	// exclusion itself is pinned by TestCopyFromIsNotAddedToTheRefreshList.)
-	err, hits := tenantBuild(t, "FROM alpine:3.20 AS Build.Stage\nRUN true\n"+
+	hits, err := tenantBuild(t, "FROM alpine:3.20 AS Build.Stage\nRUN true\n"+
 		"FROM alpine:3.20\nCOPY --from=build.stage /a /b\nCOPY --from=0 /c /d\n")
 	if errors.Is(err, errBlockedAddress) {
 		t.Fatalf("a stage reference was refused: %v", err)
@@ -642,7 +642,7 @@ func TestTenantContinuedLinesAreChecked(t *testing.T) {
 	for name, dockerfile := range cases {
 		t.Run(name, func(t *testing.T) {
 			withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
-			err, hits := tenantBuild(t, dockerfile)
+			hits, err := tenantBuild(t, dockerfile)
 			if err == nil || !errors.Is(err, errBlockedAddress) {
 				t.Fatalf("pipeline err = %v, want the registry refusal", err)
 			}
