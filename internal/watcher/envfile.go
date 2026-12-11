@@ -7,7 +7,12 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 )
+
+// afterEnvFileStat runs between parseEnvFile's stat and its open; a test
+// swaps the file there.
+var afterEnvFileStat = func(string) {}
 
 // maxEnvFileBytes caps how large an env file the watcher will read. Like
 // maxManifestBytes, this is a hand-written config file — the cap only exists
@@ -31,7 +36,7 @@ const maxEnvFileBytes = 1 << 20 // 1 MiB
 // FIFO or a device node would otherwise block the pipeline on open, or
 // stream forever past the size check.
 func parseEnvFile(path string) (map[string]string, error) {
-	// Stat before opening: opening a fifo blocks.
+	// Stat before opening, so a device node is never opened at all.
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -42,8 +47,13 @@ func parseEnvFile(path string) (map[string]string, error) {
 	if info.Size() > maxEnvFileBytes {
 		return nil, fmt.Errorf("%s is %d bytes, over the %d byte limit", path, info.Size(), maxEnvFileBytes)
 	}
+	afterEnvFileStat(path)
 
-	f, err := os.Open(path)
+	// O_NONBLOCK because the file can be swapped for a FIFO between the stat
+	// and this open, and a blocking open of a FIFO waits for a writer that
+	// never comes. It changes nothing for a regular file, and the fstat
+	// below refuses whatever was opened if it is not one.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

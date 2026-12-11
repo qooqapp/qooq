@@ -54,3 +54,43 @@ func TestParseEnvFileCapsWhatItReads(t *testing.T) {
 		t.Error("an env file over the limit was read")
 	}
 }
+
+// A regular file swapped for a FIFO between the stat and the open used to
+// block the open until a writer showed up, holding the pipeline. The open is
+// non-blocking now, and what was opened is refused.
+func TestResolveEnvFileRefusesAFIFOSwappedInAfterTheStat(t *testing.T) {
+	w := testWatcher(t, "open")
+	clone := t.TempDir()
+	p := filepath.Join(clone, "app.env")
+	if err := os.WriteFile(p, []byte("A=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := afterEnvFileStat
+	afterEnvFileStat = func(path string) {
+		if err := os.Remove(path); err != nil {
+			t.Error(err)
+		}
+		if err := syscall.Mkfifo(path, 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterEnvFileStat = old })
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.resolveEnvFiles(demoRef, clone, []string{"app.env"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("err = %v, want a refusal of a non-regular file", err)
+		}
+	case <-time.After(3 * time.Second):
+		// Unblock the stuck open so the goroutine does not outlive the test.
+		if f, err := os.OpenFile(p, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+		t.Fatal("resolveEnvFiles blocked opening a FIFO swapped in after the stat")
+	}
+}

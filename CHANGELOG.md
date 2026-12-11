@@ -48,7 +48,7 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   size of the files a tenant's checkout would write, measured from the tree before anything is
   written, so a small, highly compressed download can no longer unpack into gigabytes.
 - Watcher: `run.env_file` refuses anything that is not a regular file (a FIFO no longer blocks the
-  pipeline) and caps what it reads.
+  pipeline, including one swapped in after the check) and caps what it reads.
 - qooqd and the watcher reject JSON request bodies over 4 MiB with 413 (image load/build and source
   upload streams are unaffected). `PUT /v1/targets/{name}/manifest` returns 413 above 1 MiB instead
   of silently truncating.
