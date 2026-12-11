@@ -1249,6 +1249,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: >
+            Another watcher sharing this database is working on the target
+            (it holds the target's claim). Retry once it has finished.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: qooqd upsert failed.
           content:
@@ -1371,6 +1379,14 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: The target's deploy_mode is not "upload".
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: >
+            Another watcher sharing this database is working on the target
+            (it holds the target's claim). Retry once it has finished.
           content:
             application/json:
               schema:

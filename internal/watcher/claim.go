@@ -2,10 +2,13 @@ package watcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/oklog/ulid/v2"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -173,4 +176,29 @@ func (w *Watcher) claim(name string) (release func(), ok bool) {
 			w.log.Error("release target claim failed", zap.String("target", name), zap.Error(err))
 		}
 	}, true
+}
+
+// errClaimedElsewhere is the answer to a request for a target another watcher
+// sharing this database is working on: 423, like a rollback during a deploy.
+var errClaimedElsewhere = errors.New("another watcher is working on this target; try again when it has finished")
+
+// claimForRequest is claim for an API handler, called with the target's lock
+// held. On refusal it has already answered: 404 when the target does not
+// exist (a claim on a missing row also comes back false), 423 when another
+// watcher holds it. On a single watcher the claim is always granted — its own
+// sweep released it before letting go of the lock this handler now holds.
+func (w *Watcher) claimForRequest(c *gin.Context, name string) (release func(), ok bool) {
+	if release, ok = w.claim(name); ok {
+		return release, true
+	}
+	if _, err := getTargetByName(w.db, name); err != nil {
+		if errors.Is(err, ErrTargetNotFound) {
+			respondErr(c, http.StatusNotFound, err)
+			return nil, false
+		}
+		respondErr(c, http.StatusInternalServerError, err)
+		return nil, false
+	}
+	respondErr(c, http.StatusLocked, errClaimedElsewhere)
+	return nil, false
 }

@@ -573,6 +573,13 @@ func (w *Watcher) handleDeployTarget(c *gin.Context) {
 	// building/deploying this target, this request blocks until it finishes.
 	unlock := w.lockTarget(c.Param("name"))
 	defer unlock()
+	// The lock above speaks to this process; the claim to the other watchers
+	// sharing the database, exactly as in sweepTarget.
+	release, ok := w.claimForRequest(c, c.Param("name"))
+	if !ok {
+		return
+	}
+	defer release()
 
 	t, err := getTargetByName(w.db, c.Param("name"))
 	if err != nil {

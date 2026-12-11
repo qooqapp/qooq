@@ -276,6 +276,18 @@ func (w *Watcher) deployProject(ctx context.Context, stack *Stack, name string, 
 
 	unlock := w.lockTarget(targetName)
 	defer unlock()
+	// Another watcher sharing the database may be building this project right
+	// now. Not this pass's failure, and its dependents wait for it.
+	release, ok := w.claim(targetName)
+	if !ok {
+		w.log.Info("stack: another watcher is working on this project, leaving it for this pass",
+			zap.String("stack", stack.Name), zap.String("project", name))
+		if t, err := getTargetByName(w.db, targetName); err == nil {
+			targets[name] = t
+		}
+		return projectHeld
+	}
+	defer release()
 
 	// Re-read inside the lock: reconcileProjects may have set force_rebuild, and
 	// something else may have touched the row since.

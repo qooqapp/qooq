@@ -141,6 +141,13 @@ func (w *Watcher) handleUploadSource(c *gin.Context) {
 	force := c.Query("force") == "1"
 	unlock := w.lockTarget(name)
 	defer unlock()
+	// Another watcher may be building this target from the archive this
+	// request is about to replace and prune (claim.go).
+	release, ok := w.claimForRequest(c, name)
+	if !ok {
+		return
+	}
+	defer release()
 
 	// Re-read inside the lock: a build that finished while the body streamed
 	// has moved LastCommit, and the answer below depends on it.
