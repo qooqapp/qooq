@@ -111,9 +111,14 @@ func (a *Adapter) PullImage(ctx context.Context, ref string, opts runtime.PullOp
 		return "", fmt.Errorf("pull %s: %w", ref, err)
 	}
 	defer rc.Close()
-	// The pull only completes once the response stream is fully consumed.
-	if _, err := io.Copy(io.Discard, rc); err != nil {
-		return "", fmt.Errorf("pull %s: draining response: %w", ref, err)
+	// The pull only completes once the response stream is fully consumed, and
+	// like a build or a push it reports failure INSIDE that stream while the
+	// call itself returned no error (manifest unknown, denied, a layer that
+	// failed mid-download). Discarding the stream turned those into a
+	// success whenever an older copy of the tag was already on the host —
+	// the ImageInspect below then found the stale one.
+	if _, err := drainBuildStream(rc, nil); err != nil {
+		return "", fmt.Errorf("pull %s: %w", ref, err)
 	}
 	insp, err := a.cli.ImageInspect(ctx, ref)
 	if err != nil {
