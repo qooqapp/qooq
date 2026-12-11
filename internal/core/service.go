@@ -47,6 +47,9 @@ type Service struct {
 	// performRestart. A field rather than a package var so a test can shorten
 	// it without racing restarts that other tests left scheduled.
 	restartTimeout time.Duration
+	// restartInspectTimeout bounds EvaluateRestart's Inspect, made under the
+	// per-id lock. A field for the same reason as restartTimeout.
+	restartInspectTimeout time.Duration
 
 	rt          runtime.Runtime
 	store       Store
@@ -98,16 +101,17 @@ type Service struct {
 // see LabelInstance).
 func NewService(rt runtime.Runtime, store Store, runtimeName, instance string, log *slog.Logger) *Service {
 	return &Service{
-		rt:             rt,
-		store:          store,
-		runtimeName:    runtimeName,
-		instance:       instance,
-		autoPortLow:    DefaultAutoPortLow,
-		autoPortHigh:   DefaultAutoPortHigh,
-		restartTimeout: defaultRestartTimeout,
-		log:            log,
-		locks:          make(map[string]*sync.Mutex),
-		latestStats:    make(map[string]runtime.StatSample),
+		rt:                    rt,
+		store:                 store,
+		runtimeName:           runtimeName,
+		instance:              instance,
+		autoPortLow:           DefaultAutoPortLow,
+		autoPortHigh:          DefaultAutoPortHigh,
+		restartTimeout:        defaultRestartTimeout,
+		restartInspectTimeout: defaultRestartInspectTimeout,
+		log:                   log,
+		locks:                 make(map[string]*sync.Mutex),
+		latestStats:           make(map[string]runtime.StatSample),
 	}
 }
 

@@ -44,6 +44,13 @@ const (
 // the host answers at once).
 const defaultRestartTimeout = 5 * time.Minute
 
+// defaultRestartInspectTimeout bounds the Inspect EvaluateRestart makes to
+// confirm the container is really down. It runs under the per-id lock with a
+// daemon-lifetime ctx: an engine that never answers (a sleeping docker VM)
+// would otherwise hold the lock, and every stop, upsert and rollback of the
+// component behind it, for as long as it hangs.
+const defaultRestartInspectTimeout = 30 * time.Second
+
 // ErrInvalidRestartPolicy is returned by Deploy when RestartPolicy is set to
 // anything other than "", "no", "on-failure" or "always".
 var ErrInvalidRestartPolicy = errors.New(`restart_policy must be one of "", "no", "on-failure" or "always"`)
@@ -178,7 +185,10 @@ func (s *Service) EvaluateRestart(ctx context.Context, id, containerID, reason s
 		// trigger: nothing to do. A health-triggered restart is different —
 		// the container is genuinely Running (the process is up but the
 		// liveness probe is failing), so this short-circuit must not apply.
-		if cs, ierr := s.rt.InspectContainer(ctx, runtime.ContainerID(comp.Status.ContainerID)); ierr == nil && cs.Phase == runtime.PhaseRunning {
+		ictx, cancel := context.WithTimeout(ctx, s.restartInspectTimeout)
+		cs, ierr := s.rt.InspectContainer(ictx, runtime.ContainerID(comp.Status.ContainerID))
+		cancel()
+		if ierr == nil && cs.Phase == runtime.PhaseRunning {
 			lock.Unlock()
 			return
 		}

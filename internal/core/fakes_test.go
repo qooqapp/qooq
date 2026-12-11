@@ -171,12 +171,14 @@ type fakeRuntime struct {
 	// StartBlocksUntilCancel makes StartContainer hang until its ctx is
 	// done, like a docker engine whose VM is asleep.
 	StartBlocksUntilCancel bool
-	StopContainerFunc      func(id runtime.ContainerID) error
-	RemoveContainerFunc    func(id runtime.ContainerID) error
-	InspectContainerFunc   func(id runtime.ContainerID) (runtime.ContainerStatus, error)
-	ListContainersFunc     func(filter runtime.Filter) ([]runtime.ContainerStatus, error)
-	PullImageFunc          func(ref string) (runtime.ImageID, error)
-	ResolveImageDigestFunc func(ref string) (string, error)
+	// InspectBlocksUntilCancel does the same for InspectContainer.
+	InspectBlocksUntilCancel bool
+	StopContainerFunc        func(id runtime.ContainerID) error
+	RemoveContainerFunc      func(id runtime.ContainerID) error
+	InspectContainerFunc     func(id runtime.ContainerID) (runtime.ContainerStatus, error)
+	ListContainersFunc       func(filter runtime.Filter) ([]runtime.ContainerStatus, error)
+	PullImageFunc            func(ref string) (runtime.ImageID, error)
+	ResolveImageDigestFunc   func(ref string) (string, error)
 }
 
 func newFakeRuntime() *fakeRuntime {
@@ -343,6 +345,10 @@ func (f *fakeRuntime) RemoveContainer(ctx context.Context, id runtime.ContainerI
 
 func (f *fakeRuntime) InspectContainer(ctx context.Context, id runtime.ContainerID) (runtime.ContainerStatus, error) {
 	f.record("InspectContainer", string(id))
+	if f.InspectBlocksUntilCancel {
+		<-ctx.Done()
+		return runtime.ContainerStatus{}, ctx.Err()
+	}
 	if f.InspectContainerFunc != nil {
 		return f.InspectContainerFunc(id)
 	}

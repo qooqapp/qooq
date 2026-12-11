@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -48,5 +49,27 @@ func TestRestartGivesUpOnARuntimeThatDoesNotAnswer(t *testing.T) {
 	}
 	if got, _ := st.GetComponent(comp.ID); got.Status.Phase != runtime.PhaseFailed {
 		t.Errorf("phase = %s, want Failed after the recreation timed out", got.Status.Phase)
+	}
+}
+
+// EvaluateRestart inspects the container under the component's lock. An
+// engine that never answers must not keep that lock held.
+func TestEvaluateRestartGivesUpOnAnInspectThatDoesNotAnswer(t *testing.T) {
+	rt := newFakeRuntime()
+	st := newFakeStore()
+	s := newTestService(rt, st)
+	s.restartInspectTimeout = 50 * time.Millisecond
+	comp := mustDeploy(t, s, "web")
+	rt.InspectBlocksUntilCancel = true
+
+	done := make(chan struct{})
+	go func() {
+		s.EvaluateRestart(context.Background(), comp.ID, comp.Status.ContainerID, RestartReasonCrash)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("EvaluateRestart still holds the lock on an Inspect that never answers")
 	}
 }
