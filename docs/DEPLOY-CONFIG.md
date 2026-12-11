@@ -667,7 +667,7 @@ Once a watcher will build **other people's** repos, this must be turned on — i
 > And an incomplete sandbox is worse than a plain no: it reads as secure, while a manifest can get around it.
 > For untrusted repos, build with a **Dockerfile or `build.template`**; that path goes through the docker sandbox.
 
-**A tenant namespace (`<account>--<ns>`) is always treated as untrusted**, whatever this switch says:
+**A shared-node namespace (`<account>--<ns>`) is always treated as untrusted**, whatever this switch says:
 everything in the table above applies to its targets (and a `file://` repo is refused), and its
 mounts are `repo-only` even under an `allowlist:` (the allowlist is shared with your own
 namespaces only), while the operator's own namespaces on the same watcher keep the switch's setting.
@@ -698,18 +698,18 @@ Once it is off, `${env.FOO}` **fails explicitly and tells the author to use `${s
 
 ```bash
 QOOQ_WATCHER_GIT_CLONE_TIMEOUT=10m           # default 10m: one clone or ls-remote gives up after this
-QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # default 1 GiB: tenant namespaces only
+QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # default 1 GiB: shared-node namespaces only
 ```
 
 - **`git.clone_timeout`** applies to every repository: a remote that accepts the connection and then sends nothing
   no longer holds a sweep worker forever. The error names the setting.
-- **`git.max_clone_bytes`** applies only to tenant namespaces (`<account>--<ns>`), twice: to what one clone may download,
+- **`git.max_clone_bytes`** applies only to shared-node namespaces (`<account>--<ns>`), twice: to what one clone may download,
   summed over its requests, and to the size of the files the checkout would write (measured before anything is
   written, so a small, highly compressed download cannot unpack into gigabytes). Past either, the clone fails with an
   error that names the setting. Your own repositories are not capped.
 - Either set to zero or a negative value: the watcher refuses to start.
 
-### Tenant Image Registries: `tenant.allowed_registries`
+### Image Registries on Shared Nodes: `tenant.allowed_registries`
 
 ```bash
 QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES=docker.io,ghcr.io,quay.io,registry.k8s.io
@@ -721,21 +721,21 @@ tenant:
   allowed_registries: [docker.io, ghcr.io, quay.io, registry.k8s.io]
 ```
 
-- **Empty (the default) leaves it off**: tenant images are handled exactly as before.
-- Applies only to tenant namespaces (`<account>--<ns>`); your own namespaces are never affected.
-- When set, every image a tenant pulls must come from a listed registry, or it is refused with
+- **Empty (the default) leaves it off**: images are handled exactly as before.
+- Applies only to shared-node namespaces (`<account>--<ns>`); your own namespaces are never affected.
+- When set, every image such a namespace pulls must come from a listed registry, or it is refused with
   `registry "<name>" is not in tenant.allowed_registries`. That covers image targets, deploy-by-image,
   `services:` images, and a Dockerfile's `FROM` and `COPY --from` (after global `ARG` defaults are substituted).
 - **Why**: the watcher checks the address a registry name resolves to, but the Docker daemon resolves the
   name again when it pulls, so a name whose DNS answer changes in between can still point the pull inside
-  your network. Registries on the list are ones a tenant cannot control the DNS of; anything else is refused
+  your network. Registries on the list are ones whose DNS the image's author cannot control; anything else is refused
   before it is resolved. Listed registries still get the address check.
 - The registry is taken as Docker reads it: `nginx` is `docker.io` (so is `index.docker.io` and
   `registry-1.docker.io`), `registry.example.com:5000/app` is `registry.example.com:5000`.
   Matching ignores case; `host:port` must match exactly.
 - Each entry is a bare registry name (`registry.example.com`, `registry.example.com:5000`, `localhost:5000`).
   An entry with a scheme (`https://`), a path, or an empty item: the watcher refuses to start.
-- The list above is a starting point; add the public registries your tenants' images actually come from.
+- The list above is a starting point; add the public registries the images in those namespaces actually come from.
 
 ## Connecting Multiple Projects: Where the Settings Go
 

@@ -114,7 +114,7 @@ They matter when several people share one machine or one watcher, or when you bu
   `(namespace, name)`, then falls back to the process env; `secrets.allow_process_env` governs both `${env.*}` and
   that fallback, and it should be turned off when several people share one watcher (the single-user default is on, since that is your own environment).
 - **`untrusted_repos`** (`internal/watcher/trust.go`, one switch, off by default): rejects `build.command`, tightens mounts to
-  `repo-only`, and turns off `${env.*}`; a tenant namespace always gets all three. The environment of `build.command` **always** filters out the `QOOQ_` prefix (verified: it could read the decryption key).
+  `repo-only`, and turns off `${env.*}`; a shared-node namespace (`<account>--<ns>`) always gets all three. The environment of `build.command` **always** filters out the `QOOQ_` prefix (verified: it could read the decryption key).
 - **The ingress proxy attaches to each component's own network** (`ensureAttached` / `leaveShared` in
   `internal/ingress/ingress.go`), instead of putting all components on the single `qooq-ingress` network.
 - **`-publish-ip`** (`cmd/qooqd/main.go`, `QOOQ_PUBLISH_IP`, default 0.0.0.0): set it to `127.0.0.1` on a shared machine,

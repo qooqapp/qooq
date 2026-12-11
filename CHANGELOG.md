@@ -6,18 +6,18 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 ## Unreleased
 
 - Watcher: new setting `tenant.allowed_registries` (`QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES`, comma-separated).
-  When set, a tenant namespace may only pull images from the listed registries: image targets, deploy-by-image,
+  When set, a shared-node namespace (`<account>--<ns>`, the form used on nodes shared by several accounts) may only pull images from the listed registries: image targets, deploy-by-image,
   `services:` images and Dockerfile `FROM`/`COPY --from` are refused otherwise, naming the registry. The
   existing address check cannot stop a registry name whose DNS answer changes between the check and the
   Docker daemon's own lookup; a fixed list of registries closes that. Empty (the default) changes nothing;
-  non-tenant namespaces are never affected; a malformed entry stops the watcher from starting.
-- qooqd, shared-node namespaces only (`<account>--<ns>`): a tenant network is now created with a host bridge
+  other namespaces are never affected; a malformed entry stops the watcher from starting.
+- qooqd, shared-node namespaces only: a network is now created with a host bridge
   interface named `qt` + 13 hex digits (a hash of the network name) instead of docker's `br-<id>`, so a host
-  firewall can match tenant containers alone, for example
-  `iptables -I DOCKER-USER -i qt+ -d 169.254.169.254/32 -j DROP` for the cloud metadata address. A tenant
-  component deployed to qooqd without a network now gets its own (`qooq-<namespace>-<component>`, the name the
+  firewall can match these containers alone, for example
+  `iptables -I DOCKER-USER -i qt+ -d 169.254.169.254/32 -j DROP` for the cloud metadata address. A
+  component in such a namespace deployed to qooqd without a network now gets its own (`qooq-<namespace>-<component>`, the name the
   watcher already used) instead of docker's default bridge. Other namespaces and their networks are unchanged.
-  **Existing tenant networks keep their `br-<id>` name**: docker cannot rename a bridge and qooq does not delete
+  **Existing networks keep their `br-<id>` name**: docker cannot rename a bridge and qooq does not delete
   networks. To bring one under such a rule, remove the network (with its components) and deploy again, or leave
   the existing ones as they are. See "Node firewall" in `docs/USAGE.md` for example rules, why not to block
   `172.16.0.0/12`, and applying them at boot.
@@ -34,34 +34,34 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   browsers, so these setups were open to anyone on the network; the old startup warning also
   wrongly said remote requests would be refused. Loopback without a token still starts. With
   `qooq up` (qooq-cli) a local install now gets a token by default.
-- Watcher, shared-node namespaces only (`<account>--<ns>`): git fetches for a tenant (ls-remote,
+- Watcher, shared-node namespaces only: git fetches (ls-remote,
   clone, a stack's own repo) now check the address actually being dialled and refuse loopback,
   private (RFC 1918, `fc00::/7`), link-local (including `169.254.169.254`), CGNAT `100.64/10`,
   unspecified and multicast addresses, IPv4-mapped forms included; redirects are not followed and no
   proxy is used. A name that resolves inside the network, or a public URL redirecting into it, could
-  previously make the watcher connect there. Tenant repositories cannot use `ssh://` or `git://`
+  previously make the watcher connect there. Repositories there cannot use `ssh://` or `git://`
   (`file://` stays governed by `untrusted_repos`). An image target's registry, and the image of a deploy
   request, a `services:` image and a Dockerfile `FROM` or `COPY --from` image (continuation lines and the `# escape=` directive
   followed as the builder does) are refused the same way when the
-  registry name resolves to such an address. Offline (non-tenant) targets are unchanged.
+  registry name resolves to such an address. Targets in other namespaces are unchanged.
 - Deploy skill: `wait-and-verify.sh` sends the token `qooq up` keeps in `$QOOQ_HOME/token` when
   `QOOQ_TOKEN` / `QOOQ_WATCHER_TOKEN` are unset and the address is loopback, like the CLI.
-- Watcher, tenant namespaces: always treated as untrusted, whatever `untrusted_repos` says
+- Watcher, shared-node namespaces: always treated as untrusted, whatever `untrusted_repos` says
   (`build.command` refused, mounts narrowed to repo-only even when `mounts.policy` is an
   `allowlist:`, `${env.*}` and the `QOOQ_SECRET_` fallback off, `file://` repos refused). This is a
-  behaviour change for tenants. It also fixes `untrusted_repos` narrowing mounts in name only: host
+  behaviour change for those namespaces. It also fixes `untrusted_repos` narrowing mounts in name only: host
   paths were still allowed. (For the operator's own namespaces, `untrusted_repos` narrows `open` to
   repo-only and keeps an allowlist the operator wrote.)
-- Watcher, tenant namespaces: a `FROM` built from ARGs (`ARG BASE=...` then `FROM $BASE`) is
+- Watcher, shared-node namespaces: a `FROM` built from ARGs (`ARG BASE=...` then `FROM $BASE`) is
   resolved from the global ARG defaults and checked like any other image; a reference that cannot be
   resolved before the build, or a `COPY --from` containing `$`, fails the build. So does a Dockerfile
   the check cannot read (for example a line over 1 MiB), which used to skip the check and build.
 - Watcher: credentials embedded in an http(s) `repo_url` are moved to an encrypted
   `auth_type: basic` credential when a target or stack is created (400 if `auth_credential` is also
   given), and API responses mask userinfo in `repo_url`. Existing rows are masked, not migrated.
-- Watcher: git clone and ls-remote time out after `git.clone_timeout` (default 10m), and a tenant's
-  clone stops after downloading `git.max_clone_bytes` (default 1 GiB). The same limit applies to the
-  size of the files a tenant's checkout would write, measured from the tree before anything is
+- Watcher: git clone and ls-remote time out after `git.clone_timeout` (default 10m), and a clone in
+  a shared-node namespace stops after downloading `git.max_clone_bytes` (default 1 GiB). The same limit applies to the
+  size of the files such a checkout would write, measured from the tree before anything is
   written, so a small, highly compressed download can no longer unpack into gigabytes.
 - Watcher: `run.env_file` refuses anything that is not a regular file (a FIFO no longer blocks the
   pipeline, including one swapped in after the check) and caps what it reads.
@@ -69,7 +69,7 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   upload streams are unaffected). `PUT /v1/targets/{name}/manifest` returns 413 above 1 MiB instead
   of silently truncating.
 - Ingress: the proxy is recognised by (default namespace, name), and the name `qooq-ingress` is
-  refused in any other namespace, so a tenant component can no longer be taken for the proxy and
+  refused in any other namespace, so a component in another namespace can no longer be taken for the proxy and
   joined to every routed network. The per-container attach/leave bookkeeping now forgets containers
   that are gone instead of growing for the life of qooqd.
 - A health or crash restart meant for a replaced container no longer restarts the new one (which
@@ -97,8 +97,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   answers 423 to its own leftover claim, or holds its stack projects, until the lease runs out.
 - qooqd API docs: `openapi.yaml` was invalid YAML (an unquoted description), so `/docs` could not
   load it.
-- Deps: `go.opentelemetry.io/otel` bumped to v1.47.0 (GO-2026-6974); `golang.org/x/net` to v0.64.0
-  and the Go toolchain to 1.26.12 (GO-2026-7052, -7051, -7049, -7039, -7037).
+- Deps: bump `go.opentelemetry.io/otel` to v1.47.0, `golang.org/x/net` to v0.64.0
+  and the Go toolchain to 1.26.12.
 
 ## v0.7.11 — 2026-12-10
 

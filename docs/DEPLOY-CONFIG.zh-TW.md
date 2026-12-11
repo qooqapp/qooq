@@ -662,7 +662,7 @@ QOOQ_WATCHER_UNTRUSTED_REPOS=true
 > 而一個不完整的沙箱比明確說不更糟：它讀起來像安全，而 manifest 會繞過去。
 > 不受信任的 repo 請用 **Dockerfile 或 `build.template`** 建置，那條路由 docker 沙箱。
 
-**租戶 namespace（`<account>--<ns>`）一律視為不受信任**，不看這個開關：
+**共用節點上的 namespace（`<account>--<ns>`）一律視為不受信任**，不看這個開關：
 上表每一項都套用到它的 target（`file://` repo 也會被拒絕），掛載一律 `repo-only`，
 即使設了 `allowlist:` 也一樣（allowlist 只給你自己的 namespace）；同一台 watcher 上
 operator 自己的 namespace 照開關的設定。
@@ -693,16 +693,16 @@ QOOQ_WATCHER_SECRETS_ALLOW_PROCESS_ENV=false
 
 ```bash
 QOOQ_WATCHER_GIT_CLONE_TIMEOUT=10m           # 預設 10m：一次 clone 或 ls-remote 超過就放棄
-QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # 預設 1 GiB：只對租戶 namespace
+QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # 預設 1 GiB：只對共用節點上的 namespace
 ```
 
 - **`git.clone_timeout`** 對所有 repo 生效：遠端接受連線後就不再送資料，不會再永遠佔住一個 sweep worker。錯誤訊息會點名這個設定。
-- **`git.max_clone_bytes`** 只對租戶 namespace（`<account>--<ns>`）生效，管兩件事：一次 clone 所有請求加總能下載多少，
+- **`git.max_clone_bytes`** 只對共用節點上的 namespace（`<account>--<ns>`）生效，管兩件事：一次 clone 所有請求加總能下載多少，
   以及 checkout 會寫出的檔案加總多大（寫入任何檔案之前先量，所以壓縮率極高的小下載量不會解開成好幾 GB）。
   任一項超過就失敗，錯誤訊息點名這個設定。你自己的 repo 不設上限。
 - 任一個設成 0 或負數：watcher 拒絕啟動。
 
-### 租戶 image registry 白名單：`tenant.allowed_registries`
+### 共用節點的 image registry 白名單：`tenant.allowed_registries`
 
 ```bash
 QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES=docker.io,ghcr.io,quay.io,registry.k8s.io
@@ -714,19 +714,19 @@ tenant:
   allowed_registries: [docker.io, ghcr.io, quay.io, registry.k8s.io]
 ```
 
-- **空值（預設）＝關閉**：租戶 image 的處理方式跟以前完全一樣。
-- 只對租戶 namespace（`<account>--<ns>`）生效；你自己的 namespace 永遠不受影響。
-- 設定後，租戶拉的每個 image 都必須來自清單裡的 registry，否則拒絕並回
+- **空值（預設）＝關閉**：image 的處理方式跟以前完全一樣。
+- 只對共用節點上的 namespace（`<account>--<ns>`）生效；你自己的 namespace 永遠不受影響。
+- 設定後，這類 namespace 拉的每個 image 都必須來自清單裡的 registry，否則拒絕並回
   `registry "<名稱>" is not in tenant.allowed_registries`。涵蓋 image target、以 image 部署的 API、
   `services:` 的 image，以及 Dockerfile 的 `FROM` 與 `COPY --from`（全域 `ARG` 預設值展開之後的值）。
 - **為什麼**：watcher 會檢查 registry 名稱解析出的位址，但真正拉 image 的 Docker daemon 會自己再解析一次，
-  名稱的 DNS 若在兩次之間被改掉，拉取仍可能被導向內網。清單裡是租戶控制不了 DNS 的 registry；不在清單的
+  名稱的 DNS 若在兩次之間被改掉，拉取仍可能被導向內網。清單裡是image 作者控制不了 DNS 的 registry；不在清單的
   在解析之前就拒絕。清單內的 registry 仍照樣做位址檢查。
 - registry 的判定跟 Docker 一致：`nginx` 是 `docker.io`（`index.docker.io`、`registry-1.docker.io` 也算），
   `registry.example.com:5000/app` 是 `registry.example.com:5000`。比對不分大小寫；`host:port` 必須完全相符。
 - 每一項是單純的 registry 名稱（`registry.example.com`、`registry.example.com:5000`、`localhost:5000`）。
   含 scheme（`https://`）、含路徑或有空項目：watcher 拒絕啟動。
-- 上面的清單只是起點，依租戶 image 實際來源的公開 registry 增補。
+- 上面的清單只是起點，依這些 namespace 的 image 實際來源的公開 registry 增補。
 
 ## 多個專案要互連：設定寫在哪
 

@@ -114,7 +114,7 @@ internal/version   git describe 注入的版本字串
   `(namespace, name)` 的 store，再退回 process env；`secrets.allow_process_env` 同時管 `${env.*}` 與
   那條退路，多人共用一台 watcher 時應該關（單人預設開，那就是你自己的環境）。
 - **`untrusted_repos`**（`internal/watcher/trust.go`，一個開關，預設關）：拒絕 `build.command`、mounts 收緊成
-  `repo-only`、關掉 `${env.*}`；租戶 namespace 一律三項全套。`build.command` 的環境**永遠**濾掉 `QOOQ_` 前綴（實測過能讀到解密金鑰）。
+  `repo-only`、關掉 `${env.*}`；共用節點上的 namespace（`<account>--<ns>`）一律三項全套。`build.command` 的環境**永遠**濾掉 `QOOQ_` 前綴（實測過能讀到解密金鑰）。
 - **ingress 由 proxy 去接每個 component 自己的網路**（`internal/ingress/ingress.go` 的
   `ensureAttached`／`leaveShared`），不再讓所有 component 同在 `qooq-ingress` 一張網上。
 - **`-publish-ip`**（`cmd/qooqd/main.go`，`QOOQ_PUBLISH_IP`，預設 0.0.0.0）：多人共用機器時設 `127.0.0.1`，

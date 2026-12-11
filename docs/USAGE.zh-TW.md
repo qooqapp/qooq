@@ -403,15 +403,15 @@ bin/qooqd ... -container-pids-limit 2048 -container-memory-max 2g -container-cpu
 
 ### 節點防火牆（共用節點）
 
-多個帳號共用一台節點時，租戶 namespace（`<account>--<ns>`）的容器不該連得到雲端 metadata 端點，也不該連得到節點所在的內網。
+多個帳號共用一台節點時，共用節點上的 namespace（`<account>--<ns>`）的容器不該連得到雲端 metadata 端點，也不該連得到節點所在的內網。
 qooqd 讓這件事只需要一條以介面為準的規則：
 
-- 租戶 namespace 的網路建立時，host 端的 bridge 介面名稱是 **`qt` 加 13 個 hex 字元**（網路名稱的 hash，共 15 字，
+- 這類 namespace 的網路建立時，host 端的 bridge 介面名稱是 **`qt` 加 13 個 hex 字元**（網路名稱的 hash，共 15 字，
   Linux 的上限）。其他網路維持 docker 自己的 `br-<id>`，docker 預設 bridge 仍是 `docker0`。
-- 沒有指定網路的租戶 component 一樣會拿到自己的網路（`qooq-<namespace>-<component>`，與 watcher 給 app 的名稱相同），
+- 沒有指定網路的 component 一樣會拿到自己的網路（`qooq-<namespace>-<component>`，與 watcher 給 app 的名稱相同），
   不會落在 `docker0` 跟 operator 的容器擠在一起。
 
-所以在 docker 的 `DOCKER-USER` chain 用 `-i qt+` 寫規則，只會擋到租戶容器；`default` 與其他 namespace 的 component、
+所以在 docker 的 `DOCKER-USER` chain 用 `-i qt+` 寫規則，只會擋到這些容器；`default` 與其他 namespace 的 component、
 以及不是 qooq 建的容器都不受影響：
 
 ```bash
@@ -419,21 +419,21 @@ iptables -I DOCKER-USER -i qt+ -d 169.254.169.254/32 -j DROP   # 雲端 metadata
 iptables -I DOCKER-USER -i qt+ -d 10.0.0.0/16 -j DROP          # 你的 VPC 網段（範例）
 ```
 
-- **不要擋 `172.16.0.0/12`。** docker 的 bridge 子網就是從這段配的，租戶網路也在裡面；而 bridge netfilter 開著時
-  （docker 會打開），同一個 bridge 內的流量也會經過 `DOCKER-USER`。擋了它，租戶的 app 會連不到自己的資料庫，
+- **不要擋 `172.16.0.0/12`。** docker 的 bridge 子網就是從這段配的，這類網路也在裡面；而 bridge netfilter 開著時
+  （docker 會打開），同一個 bridge 內的流量也會經過 `DOCKER-USER`。擋了它，這類 app 會連不到自己的資料庫，
   也回不了在它網路上的 ingress proxy。如果你的 VPC 本身就在 `172.16.0.0/12` 裡，只擋 VPC 的確切網段，
   並確認 docker 的 `default-address-pools`（`/etc/docker/daemon.json`）沒有跟它重疊。
-- **既有的網路不會改名。** docker 無法替 bridge 改名，qooq 也不會替你刪網路。這個版本之前建立的租戶網路仍是
+- **既有的網路不會改名。** docker 無法替 bridge 改名，qooq 也不會替你刪網路。這個版本之前建立的網路仍是
   `br-<id>`，規則比對不到。要讓它納入規則，就刪掉網路再重新部署：先移除在上面的 component（例如 `qooq watch rm`，
   網路沒人用時會一併刪掉；否則等它空了再 `docker network rm <名稱>`），再重新部署，網路會以 `qt` 名稱重建。
-  或者乾脆不處理既有的，之後新建的網路都會涵蓋。原本沒有網路的租戶 component，下次部署時會換到自己的網路。
+  或者乾脆不處理既有的，之後新建的網路都會涵蓋。原本沒有網路的 component，下次部署時會換到自己的網路。
   檢查某個網路：`docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' <名稱>`
   （有涵蓋的印出 `qt…`，否則是空的）。
 - **規則重開機就消失。** 用一個排在 docker 之後的 systemd oneshot 在開機時套用：
 
 ```bash
 #!/bin/sh
-# /usr/local/sbin/tenant-firewall.sh（chmod 755）；-C 讓它可以重複執行
+# /usr/local/sbin/shared-node-firewall.sh（chmod 755）；-C 讓它可以重複執行
 set -e
 for dst in 169.254.169.254/32 10.0.0.0/16; do
   iptables -C DOCKER-USER -i qt+ -d "$dst" -j DROP 2>/dev/null ||
@@ -442,16 +442,16 @@ done
 ```
 
 ```ini
-# /etc/systemd/system/tenant-firewall.service，之後：systemctl enable --now tenant-firewall
+# /etc/systemd/system/shared-node-firewall.service，之後：systemctl enable --now shared-node-firewall
 [Unit]
-Description=Firewall rules for tenant containers
+Description=Firewall rules for shared-node containers
 After=docker.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/tenant-firewall.sh
+ExecStart=/usr/local/sbin/shared-node-firewall.sh
 
 [Install]
 WantedBy=multi-user.target
