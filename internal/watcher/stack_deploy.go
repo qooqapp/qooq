@@ -21,6 +21,14 @@ const (
 	// projectFailed means its pipeline failed, or it deployed but never became
 	// ready for a dependent that waits on readiness.
 	projectFailed projectOutcome = "failed"
+	// projectHeld means it did not deploy this pass, but nothing happened this
+	// pass that counts against it: it is still showing an earlier failure while
+	// that revision waits out its retry backoff, it is waiting on input values,
+	// or what stopped it was qooq's own (qooqd or a disk, not the repository;
+	// see errNotTheRepository). Its dependents wait, exactly as for a failure,
+	// but its failure budget is not spent — otherwise the backoff's idle passes
+	// alone paused a stack within minutes.
+	projectHeld projectOutcome = "held"
 	// projectSkipped means it was not attempted because something it waits for
 	// did not get there. A skipped project is not a stopped project: whatever
 	// version of it is already running keeps running.
@@ -212,7 +220,7 @@ func blockedDeps(project stackProject, outcomes map[string]projectOutcome) []str
 	var blocked []string
 	for _, dep := range project.DependsOn {
 		switch outcomes[dep.Name] {
-		case projectFailed, projectSkipped:
+		case projectFailed, projectHeld, projectSkipped:
 			blocked = append(blocked, dep.Name)
 		}
 	}
@@ -283,9 +291,15 @@ func (w *Watcher) deployProject(ctx context.Context, stack *Stack, name string, 
 		return projectFailed
 	}
 
-	w.checkAndMaybeBuild(ctx, t)
+	failure := w.checkAndMaybeBuild(ctx, t)
 
 	if buildBlocked(t.LastBuildStatus) {
+		// Only a failure recorded just now, and one the repository caused,
+		// is evidence against it — the same rule recordFailure applies to a
+		// target outside a stack (buildgiveup.go).
+		if failure == nil || isNotTheRepository(failure) {
+			return projectHeld
+		}
 		return projectFailed
 	}
 	return projectDeployed
@@ -316,6 +330,8 @@ func (w *Watcher) finishDeploy(stack *Stack, r *stackManifest, targets map[strin
 			if maxFailures > 0 && n >= maxFailures && pausedReason == "" {
 				pausedReason = fmt.Sprintf("project %q failed %d times in a row; fix it and run `qooq stack resume %s`", name, n, stack.Name)
 			}
+		case projectHeld:
+			problems = append(problems, fmt.Sprintf("%s: %s", name, dashIfBlank(t.LastBuildError)))
 		case projectSkipped:
 			problems = append(problems, name+": skipped (an upstream project did not deploy)")
 		}

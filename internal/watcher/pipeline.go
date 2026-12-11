@@ -145,7 +145,13 @@ func shortSHA(hash string) string {
 // differs from t.LastCommit, runs the full clone -> tar -> build -> upsert
 // pipeline. Any failure along the way records LastBuildStatus=failed and
 // LastBuildError without touching LastCommit, so the next sweep retries.
-func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) {
+//
+// It returns the failure it recorded during this call, nil when it recorded
+// none — including when it skipped the build (nothing new, a rejected commit,
+// a failed revision still waiting out its retry backoff) and the target still
+// shows an earlier failure. The stack layer counts failures from this, not
+// from the status it leaves behind.
+func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) error {
 	log := w.log.With(zap.String("target", t.Name))
 
 	var hash string
@@ -156,15 +162,16 @@ func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) {
 		hash = t.UploadRevision
 		if hash == "" {
 			// Nothing uploaded yet. Not a failure; there is nothing to build.
-			return
+			return nil
 		}
 	} else {
 		var err error
 		hash, err = ResolveRemoteHead(t, w.gitAuth())
 		if err != nil {
 			log.Warn("resolve remote head failed", zap.String("err", maskRepoCredentials(err.Error(), t.RepoURL)))
-			w.recordFailure(t, fmt.Errorf("resolve remote head: %w", err))
-			return
+			cause := fmt.Errorf("resolve remote head: %w", err)
+			w.recordFailure(t, cause)
+			return cause
 		}
 	}
 
@@ -179,14 +186,14 @@ func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) {
 			// Nothing to do this sweep beyond retiring any stale failure the
 			// successful re-check just disproved.
 			w.clearStaleFailure(t)
-			return
+			return nil
 		}
 	}
 	// A commit whose version did not start, and was rolled back, is not
 	// retried by polling: each retry would take the service down again.
 	// The failure stays on the target until a new commit or a forced deploy.
 	if hash == t.RejectedCommit && !t.ForceRebuild {
-		return
+		return nil
 	}
 	// The same revision just failed to build: wait longer before each retry
 	// (retryBackoff). Only the retry waits — a new commit is built as soon as
@@ -194,7 +201,7 @@ func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) {
 	// waiting.
 	if wait := retryWait(t, hash, time.Now()); wait > 0 && !t.ForceRebuild {
 		log.Debug("not retrying a failed revision yet", zap.String("revision", hash), zap.Duration("wait", wait))
-		return
+		return nil
 	}
 	if t.ForceRebuild {
 		log.Info("rebuilding at the operator's request (deploy inputs changed, not the code)")
@@ -212,14 +219,15 @@ func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) {
 		if errors.As(err, &needs) {
 			log.Info("deploy is waiting on input values", zap.String("err", err.Error()))
 			w.recordNeedsInput(t, err.Error(), needs.waitingOn)
-			return
+			return nil
 		}
 		log.Error("pipeline failed", zap.String("err", maskRepoCredentials(err.Error(), t.RepoURL)))
 		w.recordFailure(t, err)
-		return
+		return err
 	}
 
 	log.Info("pipeline succeeded", zap.String("commit", t.LastCommit))
+	return nil
 }
 
 // fetchSource puts the source a build starts from into a fresh temporary

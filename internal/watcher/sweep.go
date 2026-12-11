@@ -122,7 +122,7 @@ func (w *Watcher) sweepTarget(ctx context.Context, name string) {
 	} else {
 		// Source and upload both: checkAndMaybeBuild asks the target for its
 		// current revision, which for an upload is the last archive stored.
-		w.checkAndMaybeBuild(ctx, t)
+		_ = w.checkAndMaybeBuild(ctx, t) // recorded on t; recordFailure did the counting
 	}
 	interval := time.Duration(t.PollIntervalSeconds) * time.Second
 	if interval <= 0 {
