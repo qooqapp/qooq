@@ -171,7 +171,7 @@ func (w *Watcher) reconcileProjects(stack *Stack, r *stackManifest) (map[string]
 			continue
 		}
 
-		if updates := projectTargetUpdates(current, desired); len(updates) > 0 {
+		if updates := projectTargetUpdates(current, desired, w.secretKey); len(updates) > 0 {
 			// Deploy inputs changed without the project's own repo necessarily
 			// moving — the same situation an edited generated manifest creates,
 			// and the same remedy.
@@ -314,7 +314,7 @@ func (w *Watcher) stackScope(stack *Stack, r *stackManifest) *interpolationScope
 // from the stored one. Only fields the manifest owns are compared — anything the
 // pipeline maintains (last commit, build status, generated manifest) is the
 // target's own state and must survive a manifest edit.
-func projectTargetUpdates(current, desired *Target) map[string]any {
+func projectTargetUpdates(current, desired *Target, secretKey string) map[string]any {
 	updates := map[string]any{}
 	if current.RepoURL != desired.RepoURL {
 		updates["repo_url"] = desired.RepoURL
@@ -325,7 +325,7 @@ func projectTargetUpdates(current, desired *Target) map[string]any {
 	if current.AuthType != desired.AuthType {
 		updates["auth_type"] = desired.AuthType
 	}
-	if current.AuthCredential != desired.AuthCredential {
+	if !sameCredential(current.AuthCredential, desired.AuthCredential, secretKey) {
 		updates["auth_credential"] = desired.AuthCredential
 	}
 	if current.ContextSubdir != desired.ContextSubdir {

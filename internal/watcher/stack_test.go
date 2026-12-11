@@ -134,7 +134,7 @@ func TestStepTargetUpdates(t *testing.T) {
 	// An identical target needs no update at all — otherwise every sweep would
 	// set force_rebuild and rebuild the whole stack forever.
 	same := *desired
-	if updates := projectTargetUpdates(&same, desired); len(updates) != 0 {
+	if updates := projectTargetUpdates(&same, desired, ""); len(updates) != 0 {
 		t.Errorf("unchanged project reported updates: %v", updates)
 	}
 
@@ -143,7 +143,7 @@ func TestStepTargetUpdates(t *testing.T) {
 	stale.Branch = "main"
 	stale.LastCommit = "abc1234"
 	stale.GeneratedManifest = "version: 1\n"
-	updates := projectTargetUpdates(&stale, desired)
+	updates := projectTargetUpdates(&stale, desired, "")
 	if updates["branch"] != "release" {
 		t.Errorf("branch change not detected: %v", updates)
 	}

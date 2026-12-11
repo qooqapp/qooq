@@ -199,6 +199,24 @@ func decryptCredential(value, passphrase string) (string, error) {
 	return string(plain), nil
 }
 
+// sameCredential reports whether two stored credential values hold the same
+// secret. The same secret has many stored forms — plaintext, enc:v1:, and a
+// different enc:v2: every time it is written (random salt and nonce) — so
+// comparing the stored strings says "changed" whenever one copy was
+// re-encrypted, as every target's is at startup (upgradePlaintextCredentials).
+//
+// A value that will not decrypt is compared as stored: equal only to the very
+// same string. Copying the other value over it once makes the two identical,
+// so that settles in one pass rather than reporting a change every pass.
+func sameCredential(a, b, passphrase string) bool {
+	if a == b {
+		return true
+	}
+	pa, errA := decryptCredential(a, passphrase)
+	pb, errB := decryptCredential(b, passphrase)
+	return errA == nil && errB == nil && pa == pb
+}
+
 // decryptTarget decrypts t.AuthCredential and t.WebhookSecret in place using
 // w.secretKey, so every other package (git.go, webhook.go) only ever sees
 // plaintext. Called right after a Target is loaded from the DB and before
