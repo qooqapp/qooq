@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/qooqapp/qooq/internal/core"
@@ -367,6 +368,7 @@ func (m *Manager) sync(ctx context.Context) error {
 	}
 
 	proxyContainerID := proxyContainer(comps)
+	m.forgetGone(comps, proxyContainerID)
 	for _, c := range comps {
 		if !isProxy(c) {
 			m.leaveShared(ctx, c)
@@ -407,6 +409,31 @@ func proxyContainer(comps []*core.Component) runtime.ContainerID {
 		}
 	}
 	return ""
+}
+
+// forgetGone drops the attached and left entries for containers that no
+// longer exist: a removed or recreated component, or a replaced proxy. Both
+// maps are keyed by container id, so without this every redeploy left an
+// entry behind for the life of the daemon. A recreated container gets a new
+// id, and with it a fresh attempt.
+func (m *Manager) forgetGone(comps []*core.Component, proxy runtime.ContainerID) {
+	live := make(map[string]bool, len(comps))
+	for _, c := range comps {
+		if c.Status.ContainerID != "" {
+			live[c.Status.ContainerID] = true
+		}
+	}
+	for key := range m.attached {
+		p, cid, _ := strings.Cut(key, "/")
+		if p != string(proxy) || !live[cid] {
+			delete(m.attached, key)
+		}
+	}
+	for cid := range m.left {
+		if !live[cid] {
+			delete(m.left, cid)
+		}
+	}
 }
 
 // ensureAttached makes a component reachable from the proxy, once per pair of
