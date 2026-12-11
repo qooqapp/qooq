@@ -11,6 +11,16 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   existing address check cannot stop a registry name whose DNS answer changes between the check and the
   Docker daemon's own lookup; a fixed list of registries closes that. Empty (the default) changes nothing;
   non-tenant namespaces are never affected; a malformed entry stops the watcher from starting.
+- qooqd, shared-node namespaces only (`<account>--<ns>`): a tenant network is now created with a host bridge
+  interface named `qt` + 13 hex digits (a hash of the network name) instead of docker's `br-<id>`, so a host
+  firewall can match tenant containers alone, for example
+  `iptables -I DOCKER-USER -i qt+ -d 169.254.169.254/32 -j DROP` for the cloud metadata address. A tenant
+  component deployed to qooqd without a network now gets its own (`qooq-<namespace>-<component>`, the name the
+  watcher already used) instead of docker's default bridge. Other namespaces and their networks are unchanged.
+  **Existing tenant networks keep their `br-<id>` name**: docker cannot rename a bridge and qooq does not delete
+  networks. To bring one under such a rule, remove the network (with its components) and deploy again, or leave
+  the existing ones as they are. See "Node firewall" in `docs/USAGE.md` for example rules, why not to block
+  `172.16.0.0/12`, and applying them at boot.
 - Watcher: a build now fails right after the clone (or upload, or stack repo fetch) when the source
   contains a symlink that resolves outside it, naming the link. Such a link could make the build
   write the generated Dockerfile, or read `qooq.yaml` and detection hints, outside the clone. Links

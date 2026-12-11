@@ -269,8 +269,11 @@ func (f *fakeRuntime) RemoveImage(ctx context.Context, ref string) error {
 	return nil
 }
 
-func (f *fakeRuntime) EnsureNetwork(ctx context.Context, name string) error {
+func (f *fakeRuntime) EnsureNetwork(ctx context.Context, name string, opts runtime.NetworkOptions) error {
 	f.record("EnsureNetwork", name)
+	if opts.Tenant {
+		f.record("EnsureTenantNetwork", name)
+	}
 	return nil
 }
 

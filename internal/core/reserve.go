@@ -42,6 +42,7 @@ func (s *Service) Reserve(ctx context.Context, spec ComponentSpec) (comp *Compon
 	if err := validateNaming(spec); err != nil {
 		return nil, false, err
 	}
+	spec = withTenantNetwork(spec)
 
 	s.deployMu.Lock()
 	defer s.deployMu.Unlock()

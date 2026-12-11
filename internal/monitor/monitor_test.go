@@ -88,8 +88,10 @@ func (f *fakeRuntime) PushImage(ctx context.Context, ref string, registryAuth st
 func (f *fakeRuntime) PruneBuildCache(ctx context.Context, reservedBytes int64) (uint64, error) {
 	return 0, nil
 }
-func (f *fakeRuntime) RemoveImage(ctx context.Context, ref string) error            { return nil }
-func (f *fakeRuntime) EnsureNetwork(ctx context.Context, name string) error         { return nil }
+func (f *fakeRuntime) RemoveImage(ctx context.Context, ref string) error { return nil }
+func (f *fakeRuntime) EnsureNetwork(ctx context.Context, name string, opts runtime.NetworkOptions) error {
+	return nil
+}
 func (f *fakeRuntime) RemoveNetworkIfUnused(ctx context.Context, name string) error { return nil }
 func (f *fakeRuntime) DisconnectNetwork(ctx context.Context, id runtime.ContainerID, network string) error {
 	return nil

@@ -64,7 +64,9 @@ func (f *fakeRuntime) RemoveImage(ctx context.Context, ref string) error {
 	return f.removeImageErr
 }
 
-func (f *fakeRuntime) EnsureNetwork(ctx context.Context, name string) error         { return nil }
+func (f *fakeRuntime) EnsureNetwork(ctx context.Context, name string, opts runtime.NetworkOptions) error {
+	return nil
+}
 func (f *fakeRuntime) RemoveNetworkIfUnused(ctx context.Context, name string) error { return nil }
 
 func (f *fakeRuntime) DisconnectNetwork(ctx context.Context, id runtime.ContainerID, network string) error {

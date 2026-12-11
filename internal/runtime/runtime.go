@@ -175,6 +175,19 @@ type StatSample struct {
 	Time        time.Time
 }
 
+// NetworkOptions are the creation-time properties of a network EnsureNetwork
+// makes.
+type NetworkOptions struct {
+	// Tenant marks a network that belongs to a shared-node account (decided
+	// by the caller from the component's namespace, via pkg/tenancy). An
+	// adapter gives such a network a host-side identity the operator's
+	// firewall can match on and nothing else carries — for docker, a bridge
+	// interface named with the reserved "qt" prefix — so a rule can restrict
+	// account workloads without touching the operator's own containers.
+	// Adapters without network isolation ignore it.
+	Tenant bool
+}
+
 // PullOptions and BuildOptions carry image-acquisition parameters.
 type PullOptions struct {
 	Platform string
@@ -296,7 +309,10 @@ type Runtime interface {
 	// rather than tracking network state themselves. Adapters without
 	// network isolation (process) return nil: everything already shares the
 	// host's network, which is the outcome the caller wanted.
-	EnsureNetwork(ctx context.Context, name string) error
+	//
+	// opts only matter when the network is created; an existing network is
+	// left exactly as it is, options and all.
+	EnsureNetwork(ctx context.Context, name string, opts NetworkOptions) error
 
 	// RemoveNetworkIfUnused removes the named network when qooq created it
 	// and no container is attached to it any more; otherwise it does

@@ -5,6 +5,8 @@ package docker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -240,11 +242,36 @@ func resourcesFor(spec runtime.ContainerSpec) container.Resources {
 	return r
 }
 
+// bridgeNameOption is the bridge driver option that sets the host-side
+// interface name of a network.
+const bridgeNameOption = "com.docker.network.bridge.name"
+
+// TenantBridgePrefix starts the host interface name of every tenant network.
+// It is the firewall's contract (`iptables -i qt+`), so it never changes.
+const TenantBridgePrefix = "qt"
+
+// TenantBridgeName is the host interface name of a tenant network: the prefix
+// and the first 13 hex digits of the network name's sha256, 15 characters in
+// all — Linux's interface-name limit (IFNAMSIZ 16 with the terminator).
+// Hashed rather than truncated because tenant network names share long
+// prefixes ("qooq-<account>--..."), and deterministic so the same network
+// always gets the same name.
+func TenantBridgeName(network string) string {
+	sum := sha256.Sum256([]byte(network))
+	return TenantBridgePrefix + hex.EncodeToString(sum[:])[:13]
+}
+
 // EnsureNetwork creates name as a bridge network unless it already exists.
 // Inspect-then-create races with another qooqd (or a concurrent deploy of a
 // sibling component) are absorbed: docker answers a duplicate create with a
 // conflict, which means the network exists, which is all the caller wanted.
-func (a *Adapter) EnsureNetwork(ctx context.Context, name string) error {
+//
+// A tenant network (opts.Tenant) gets a bridge interface named by
+// TenantBridgeName instead of docker's "br-<id>", so a host firewall can match
+// account traffic with one interface wildcard. An existing network is not
+// renamed: docker cannot change a bridge's name in place, and removing a
+// network with containers on it is not this function's call to make.
+func (a *Adapter) EnsureNetwork(ctx context.Context, name string, opts runtime.NetworkOptions) error {
 	if name == "" {
 		return nil
 	}
@@ -254,10 +281,14 @@ func (a *Adapter) EnsureNetwork(ctx context.Context, name string) error {
 		return fmt.Errorf("inspect network %s: %w", name, err)
 	}
 
-	_, err := a.cli.NetworkCreate(ctx, name, network.CreateOptions{
+	create := network.CreateOptions{
 		Driver: "bridge",
 		Labels: map[string]string{"qooq.managed": "true"},
-	})
+	}
+	if opts.Tenant {
+		create.Options = map[string]string{bridgeNameOption: TenantBridgeName(name)}
+	}
+	_, err := a.cli.NetworkCreate(ctx, name, create)
 	if err != nil {
 		if cerrdefs.IsConflict(err) {
 			return nil

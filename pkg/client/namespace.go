@@ -20,3 +20,19 @@ func NormalizeNamespace(ns string) string {
 	}
 	return ns
 }
+
+// DefaultAppNetwork is the per-app network a component gets when nothing named
+// one: "qooq-<component>" in the default namespace (the name single-namespace
+// installs have always used), "qooq-<namespace>-<component>" elsewhere.
+//
+// It lives beside NormalizeNamespace for the same reason: the watcher assigns
+// it to apps it deploys, and qooqd assigns it to a tenant component that
+// arrives without a network. The two must land on the same name, or one app
+// ends up split across two networks.
+func DefaultAppNetwork(namespace, component string) string {
+	ns := NormalizeNamespace(namespace)
+	if ns == DefaultNamespace {
+		return "qooq-" + component
+	}
+	return "qooq-" + ns + "-" + component
+}

@@ -18,6 +18,7 @@ English | [繁體中文](USAGE.zh-TW.md)
 - [Quick start](#quick-start)
 - [Process runtime mode](#process-runtime-mode)
 - [Auth and access control](#auth-and-access-control)
+  - [Node firewall (shared nodes)](#node-firewall-shared-nodes)
 - [Sign in with `qooq auth`](#sign-in-with-qooq-auth)
 - [Without git: qooq deploy .](#without-git-qooq-deploy-)
 - [GitOps auto-deploy](#gitops-auto-deploy)
@@ -399,6 +400,66 @@ bin/qooqd ... -container-pids-limit 2048 -container-memory-max 2g -container-cpu
 - `-container-memory-max` / `-container-cpus-max`: ceilings, unset by default (offline behavior is unchanged). Once set, a component that
   declares no limit gets the ceiling, one that declares more than the ceiling is clamped to it (a warning is logged), and one below the ceiling is used as-is.
 - A bad value makes qooqd exit 1 immediately. Check `docker inspect` for the effective values; `component get` shows the requested values.
+
+### Node firewall (shared nodes)
+
+On a node shared by several accounts, containers in a tenant namespace (`<account>--<ns>`) should not reach the
+cloud metadata endpoint or the private network the node sits in. qooqd makes that a one-interface rule:
+
+- The network of a tenant namespace is created with a host bridge interface named **`qt` + 13 hex digits**
+  (a hash of the network name, 15 characters, the Linux limit). Every other network keeps docker's own
+  `br-<id>`, and docker's default bridge stays `docker0`.
+- A tenant component that names no network gets its own anyway (`qooq-<namespace>-<component>`, the same name the
+  watcher gives an app), so it never lands on `docker0` next to the operator's containers.
+
+So rules on `-i qt+` in docker's `DOCKER-USER` chain hit tenant containers only; components in `default` and other
+namespaces, and containers qooq did not create, are untouched:
+
+```bash
+iptables -I DOCKER-USER -i qt+ -d 169.254.169.254/32 -j DROP   # cloud metadata
+iptables -I DOCKER-USER -i qt+ -d 10.0.0.0/16 -j DROP          # your VPC range (placeholder)
+```
+
+- **Do not block `172.16.0.0/12`.** Docker allocates its bridge subnets from that range, the tenant networks
+  included, and with bridge netfilter on (docker turns it on) traffic inside one bridge passes `DOCKER-USER` as well.
+  The rule would cut a tenant's app off from its own database and from the ingress proxy that answers on its network.
+  If your VPC itself lies inside `172.16.0.0/12`, block exactly the VPC range and make sure docker's
+  `default-address-pools` (`/etc/docker/daemon.json`) do not overlap it.
+- **Existing networks are not renamed.** Docker cannot rename a bridge, and qooq does not delete networks for you.
+  A tenant network created before this version keeps its `br-<id>` name and the rule does not match it. To bring it
+  under the rule, remove the network and deploy again: remove the components on it (for example `qooq watch rm`,
+  which also removes the network once nothing is attached; otherwise `docker network rm <name>` once it is empty),
+  then redeploy, and the network comes back with a `qt` name. Or leave the existing ones as they are; every network
+  created from now on is covered. A tenant component that had no network moves onto its own at its next deploy.
+  Check a network with `docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' <name>`
+  (prints `qt…` for a covered one, nothing otherwise).
+- **The rules are gone after a reboot.** Apply them at boot with a systemd oneshot that runs after docker:
+
+```bash
+#!/bin/sh
+# /usr/local/sbin/tenant-firewall.sh (chmod 755); -C keeps it idempotent
+set -e
+for dst in 169.254.169.254/32 10.0.0.0/16; do
+  iptables -C DOCKER-USER -i qt+ -d "$dst" -j DROP 2>/dev/null ||
+    iptables -I DOCKER-USER -i qt+ -d "$dst" -j DROP
+done
+```
+
+```ini
+# /etc/systemd/system/tenant-firewall.service, then: systemctl enable --now tenant-firewall
+[Unit]
+Description=Firewall rules for tenant containers
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/tenant-firewall.sh
+
+[Install]
+WantedBy=multi-user.target
+```
 
 ## Sign in with `qooq auth`
 

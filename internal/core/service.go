@@ -14,6 +14,7 @@ import (
 
 	"github.com/qooqapp/qooq/internal/runtime"
 	"github.com/qooqapp/qooq/pkg/client"
+	"github.com/qooqapp/qooq/pkg/tenancy"
 )
 
 // stopTimeout is the graceful-stop grace period before SIGKILL.
@@ -190,7 +191,7 @@ func (s *Service) ConnectProxy(ctx context.Context, proxy runtime.ContainerID, c
 		return nil
 	}
 	if comp.Spec.Network == "" {
-		if err := s.rt.EnsureNetwork(ctx, s.ingressNetwork); err != nil {
+		if err := s.rt.EnsureNetwork(ctx, s.ingressNetwork, runtime.NetworkOptions{}); err != nil {
 			return fmt.Errorf("ensure ingress network %s: %w", s.ingressNetwork, err)
 		}
 		return s.rt.ConnectNetwork(ctx, runtime.ContainerID(comp.Status.ContainerID), s.ingressNetwork, []string{ContainerName(comp.Spec)})
@@ -573,7 +574,7 @@ func (s *Service) Deploy(ctx context.Context, spec ComponentSpec) (*Component, e
 	if err != nil {
 		return nil, err
 	}
-	return s.createComponent(ctx, spec)
+	return s.createComponent(ctx, withTenantNetwork(spec))
 }
 
 // validateSpec applies the same request-time validation/normalization Deploy
@@ -607,6 +608,24 @@ func validateSpec(spec ComponentSpec) (ComponentSpec, error) {
 		return spec, err
 	}
 	return spec, nil
+}
+
+// withTenantNetwork gives a tenant component that names no network its own
+// default app network (client.DefaultAppNetwork, the name the watcher would
+// have picked). Without one it lands on the engine's default bridge, shared
+// with the operator's containers and every other account's, where neither
+// container isolation nor a host firewall keyed on interface (see
+// runtime.NetworkOptions.Tenant) can tell it apart. The watcher already does
+// this for everything it deploys; this covers whatever reaches qooqd directly.
+//
+// Applied to deploy, upsert and reserve requests only — not to orphan
+// adoption, whose spec has to describe the container as it actually is.
+// Non-tenant namespaces keep the engine default, as they always have.
+func withTenantNetwork(spec ComponentSpec) ComponentSpec {
+	if spec.Network == "" && tenancy.IsTenant(spec.Namespace) {
+		spec.Network = client.DefaultAppNetwork(spec.Namespace, spec.Name)
+	}
+	return spec
 }
 
 // createComponent is the shared "brand-new component" path: allocate an id,
@@ -673,6 +692,7 @@ func (s *Service) Upsert(ctx context.Context, spec ComponentSpec) (comp *Compone
 	if err != nil {
 		return nil, false, err
 	}
+	spec = withTenantNetwork(spec)
 
 	existingID, err := s.findIDByName(spec.Namespace, spec.Name)
 	if err != nil {
@@ -884,7 +904,10 @@ func (s *Service) createAndStart(ctx context.Context, comp *Component) error {
 	// restart-manager rebuild or a reconcile-driven recreate must also work
 	// after someone removed the network by hand.
 	if spec.Network != "" {
-		if err := s.rt.EnsureNetwork(ctx, spec.Network); err != nil {
+		// A tenant's network is created with a host interface name the node's
+		// firewall can single out (runtime.NetworkOptions.Tenant), decided by
+		// the component's namespace — the one thing here that says whose it is.
+		if err := s.rt.EnsureNetwork(ctx, spec.Network, runtime.NetworkOptions{Tenant: tenancy.IsTenant(spec.Namespace)}); err != nil {
 			wrapped := fmt.Errorf("ensure network %s: %w", spec.Network, err)
 			s.markFailed(comp, wrapped)
 			return wrapped

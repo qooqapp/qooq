@@ -543,7 +543,9 @@ func (a *Adapter) RemoveImage(ctx context.Context, ref string) error {
 // components can already reach each other (on 127.0.0.1) with no network to
 // create. Returning nil rather than an error keeps a manifest that declares a
 // network deployable under either runtime.
-func (a *Adapter) EnsureNetwork(ctx context.Context, name string) error { return nil }
+func (a *Adapter) EnsureNetwork(ctx context.Context, name string, opts runtime.NetworkOptions) error {
+	return nil
+}
 
 // RemoveNetworkIfUnused is a no-op: EnsureNetwork never created anything.
 func (a *Adapter) RemoveNetworkIfUnused(ctx context.Context, name string) error { return nil }

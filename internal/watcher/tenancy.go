@@ -63,12 +63,11 @@ func namespaceQualified(namespace, name string) string {
 // The namespace is inside the name rather than prefixed onto the whole thing, so
 // the result reads as a qooq-owned network ("qooq-acme--prod-api") instead of
 // burying the qooq- marker in the middle.
+//
+// The spelling is client.DefaultAppNetwork, shared with qooqd, which gives a
+// tenant component that reaches it with no network the same one.
 func defaultAppNetwork(namespace, component string) string {
-	ns := client.NormalizeNamespace(namespace)
-	if ns == client.DefaultNamespace {
-		return "qooq-" + component
-	}
-	return "qooq-" + ns + "-" + component
+	return client.DefaultAppNetwork(namespace, component)
 }
 
 // isTenantNamespace reports whether a namespace is a external-manager account's
