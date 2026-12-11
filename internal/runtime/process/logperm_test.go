@@ -13,9 +13,10 @@ import (
 	"github.com/qooqapp/qooq/internal/runtime"
 )
 
-// A process's output carries whatever the app prints; its log files are for
-// the user running qooqd (who is also the process's user) only — including a
-// log an older qooqd left behind world-readable.
+// meta.json carries the spec's env (secrets included) and a process's output
+// carries whatever the app prints, so these files are for the user running
+// qooqd (who is also the process's user) only — including a log an older
+// qooqd left behind world-readable.
 func TestProcessLogsAreOwnerOnly(t *testing.T) {
 	a, err := New(t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -37,7 +38,7 @@ func TestProcessLogsAreOwnerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"stdout.log", "stderr.log"} {
+	for _, name := range []string{"stdout.log", "stderr.log", "meta.json"} {
 		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)

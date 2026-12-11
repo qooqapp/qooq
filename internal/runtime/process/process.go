@@ -167,8 +167,11 @@ func (inst *instance) saveLocked() error {
 	if err != nil {
 		return err
 	}
+	// meta.json holds the spec, env included, so it is owner-only. A leftover
+	// temp file keeps its old mode through WriteFile, hence the remove first.
 	tmp := inst.metaPath() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	_ = os.Remove(tmp)
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, inst.metaPath())
