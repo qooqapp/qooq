@@ -134,12 +134,14 @@ func openLog(path string) (*os.File, error) {
 	return f, nil
 }
 
+// The rotated file keeps the mode it was written with, which an older qooqd
+// left world-readable; it holds the same output as the live log, so it is
+// tightened to 0600 too (also a .old left from an earlier rotation).
 func rotateLogIfLarge(path string) {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() <= maxLogBytes {
-		return
+	if info, err := os.Stat(path); err == nil && info.Size() > maxLogBytes {
+		_ = os.Rename(path, path+".old")
 	}
-	_ = os.Rename(path, path+".old")
+	_ = os.Chmod(path+".old", 0o600) // not there is fine
 }
 
 // instance is the in-memory handle for one component's process. mu guards

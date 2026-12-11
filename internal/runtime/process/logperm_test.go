@@ -34,11 +34,24 @@ func TestProcessLogsAreOwnerOnly(t *testing.T) {
 	if err := os.WriteFile(old, []byte("from before\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A stderr log over the limit, from an older qooqd: rotated to .old
+	// on start, which must not keep the old mode.
+	big, err := os.OpenFile(filepath.Join(dir, "stderr.log"), os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := big.Truncate(maxLogBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	big.Close()
+	if err := os.Chmod(filepath.Join(dir, "stderr.log"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.StartContainer(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"stdout.log", "stderr.log", "meta.json"} {
+	for _, name := range []string{"stdout.log", "stderr.log", "stderr.log.old", "meta.json"} {
 		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)

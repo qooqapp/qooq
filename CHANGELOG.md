@@ -68,8 +68,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   before its probe passes again.
 - The restart manager's Inspect under the per-component lock gives up after 30s instead of hanging
   the events loop and reconcile with a stuck docker.
-- Process runtime: `meta.json` (which holds the spec's env) and the stdout/stderr logs are written
-  owner-only (0600).
+- Process runtime: `meta.json` (which holds the spec's env) and the stdout/stderr logs, including
+  the rotated `.old` copies, are written owner-only (0600).
 - Stack: a pass that built nothing (a failed revision waiting out its retry backoff), a commit
   waiting for input, and failures qooqd or the disk caused no longer count toward pausing the
   stack. Restarting the watcher no longer rebuilds every `path:` project: the stack's credential is
