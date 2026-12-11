@@ -25,7 +25,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   proxy is used. A name that resolves inside the network, or a public URL redirecting into it, could
   previously make the watcher connect there. Tenant repositories cannot use `ssh://` or `git://`
   (`file://` stays governed by `untrusted_repos`). An image target's registry, and the image of a deploy
-  request, a `services:` image and a Dockerfile `FROM` or `COPY --from` image are refused the same way when the
+  request, a `services:` image and a Dockerfile `FROM` or `COPY --from` image (continuation lines and the `# escape=` directive
+  followed as the builder does) are refused the same way when the
   registry name resolves to such an address. Offline (non-tenant) targets are unchanged.
 - Deploy skill: `wait-and-verify.sh` sends the token `qooq up` keeps in `$QOOQ_HOME/token` when
   `QOOQ_TOKEN` / `QOOQ_WATCHER_TOKEN` are unset and the address is loopback, like the CLI.

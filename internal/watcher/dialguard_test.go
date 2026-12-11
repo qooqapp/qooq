@@ -626,3 +626,48 @@ func TestCopyFromIsNotAddedToTheRefreshList(t *testing.T) {
 		t.Errorf("copy --from refs = %v", copyFrom)
 	}
 }
+
+// The builder joins continuation lines before it parses; so must the check.
+func TestTenantContinuedLinesAreChecked(t *testing.T) {
+	cases := map[string]string{
+		"FROM": "FROM \\\nreg.example.test:5000/x\n",
+		"COPY --from": "FROM alpine:3.20\nCOPY \\\n  # a comment inside the continuation\n\n" +
+			"  --from=reg.example.test:5000/x /a /b\n",
+		"backtick escape": "# escape=`\nFROM alpine:3.20\nCOPY `\n--from=reg.example.test:5000/x C:\\a C:\\b\n",
+		"split host":      "FROM reg.exa\\\nmple.test:5000/x\n",
+	}
+	for name, dockerfile := range cases {
+		t.Run(name, func(t *testing.T) {
+			withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
+			err, hits := tenantBuild(t, dockerfile)
+			if err == nil || !errors.Is(err, errBlockedAddress) {
+				t.Fatalf("pipeline err = %v, want the registry refusal", err)
+			}
+			for _, h := range hits {
+				if h == "POST /v1/images/build" {
+					t.Errorf("the build node was asked to build")
+				}
+			}
+		})
+	}
+}
+
+func TestDockerfileLogicalLines(t *testing.T) {
+	src := "# syntax=docker/dockerfile:1\n# escape=`\n\nFROM alpine `\n  AS base\nRUN echo \\\nCOPY --from=base /a /b\n"
+	got, err := dockerfileLogicalLines(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"FROM alpine   AS base", "RUN echo \\", "COPY --from=base /a /b"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+	// A plain Dockerfile still lists the same bases, in order.
+	p := filepath.Join(t.TempDir(), "Dockerfile")
+	if err := os.WriteFile(p, []byte("FROM golang:1.25 AS build\nRUN go build\nFROM build AS test\nFROM scratch\nFROM alpine:3.20\nCOPY --from=build /x /x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if bases, err := dockerfileBases(p); err != nil || strings.Join(bases, ",") != "golang:1.25,alpine:3.20" {
+		t.Errorf("bases = %v, %v", bases, err)
+	}
+}

@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -129,12 +131,15 @@ func dockerfileRefs(path string) (refs, copyFrom []string, err error) {
 	}
 	defer f.Close()
 
+	lines, err := dockerfileLogicalLines(f)
+	if err != nil {
+		return nil, nil, err
+	}
 	stages := map[string]bool{}
 	seen := map[string]bool{}
 	seenCopy := map[string]bool{}
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
+	for _, line := range lines {
+		fields := strings.Fields(line)
 		if len(fields) >= 2 && strings.EqualFold(fields[0], "COPY") {
 			for _, fl := range fields[1:] {
 				if !strings.HasPrefix(fl, "--") {
@@ -176,5 +181,66 @@ func dockerfileRefs(path string) (refs, copyFrom []string, err error) {
 		seen[ref] = true
 		refs = append(refs, ref)
 	}
-	return refs, copyFrom, sc.Err()
+	return refs, copyFrom, nil
+}
+
+// directiveRe is a Dockerfile parser directive (`# escape=“), as the
+// Dockerfile parser matches it.
+var directiveRe = regexp.MustCompile(`^#\s*([a-zA-Z][a-zA-Z0-9]*)\s*=\s*(.+?)\s*$`)
+
+// dockerfileLogicalLines joins a Dockerfile's physical lines into the
+// instructions the builder sees, the way its parser does: a line ending in
+// the escape character (`\`, or what a leading `# escape=` directive names)
+// continues on the next one, with the escape and any blanks after it removed
+// and nothing inserted; full-line comments and empty lines inside a
+// continuation are skipped. Read line by line instead, `FROM \` and an
+// image on the next line was a FROM with no image — and an image nobody
+// checked.
+func dockerfileLogicalLines(r io.Reader) ([]string, error) {
+	escape := byte('\\')
+	directives := true
+	var lines []string
+	var cur strings.Builder
+	continuing := false
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	first := true
+	for sc.Scan() {
+		raw := strings.TrimRight(sc.Text(), "\r\n")
+		if first {
+			raw = strings.TrimPrefix(raw, "\ufeff")
+			first = false
+		}
+		trimmed := strings.TrimLeft(raw, " \t")
+		if directives {
+			if m := directiveRe.FindStringSubmatch(trimmed); m != nil {
+				if strings.EqualFold(m[1], "escape") && (m[2] == "`" || m[2] == "\\") {
+					escape = m[2][0]
+				}
+				continue
+			}
+			directives = false
+		}
+		if strings.HasPrefix(trimmed, "#") || strings.TrimSpace(trimmed) == "" {
+			continue // a comment or empty line, inside a continuation or not
+		}
+		line := raw
+		if !continuing {
+			line = trimmed
+		}
+		body := strings.TrimRight(line, " \t")
+		continuing = strings.HasSuffix(body, string(escape))
+		if continuing {
+			line = body[:len(body)-1]
+		}
+		cur.WriteString(line)
+		if !continuing {
+			lines = append(lines, cur.String())
+			cur.Reset()
+		}
+	}
+	if cur.Len() > 0 {
+		lines = append(lines, cur.String())
+	}
+	return lines, sc.Err()
 }
