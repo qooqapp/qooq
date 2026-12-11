@@ -112,3 +112,35 @@ func TestNarrowedPolicyRefusesHostPaths(t *testing.T) {
 		t.Errorf("operator namespace under open: %v", err)
 	}
 }
+
+// A tenant is held to repo-only whatever mounts.policy says. Under an
+// allowlist the narrowing used to leave the list in place, so every tenant
+// could mount the operator's shared host paths. The operator's own
+// namespaces keep the allowlist, with untrusted_repos on as well (an
+// allowlist is something the operator wrote; untrusted_repos only narrows
+// "open").
+func TestTenantMountsAreRepoOnlyUnderAnAllowlist(t *testing.T) {
+	shared := t.TempDir()
+	hostFile := filepath.Join(shared, "app.env")
+	if err := os.WriteFile(hostFile, []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, untrusted := range []bool{false, true} {
+		w := testWatcher(t, "allowlist:"+shared)
+		w.untrustedRepos = untrusted
+		w.mountsPolicy = w.effectiveMountsPolicy(w.mountsPolicy) // as OnStart does
+		files := []manifestMount{{From: hostFile, To: "/app/app.env"}}
+
+		_, err := w.materializeMounts(componentRef{namespace: tenantNS, name: "web"}, t.TempDir(), "sha", files, nil)
+		if err == nil {
+			t.Errorf("untrusted_repos=%v: a tenant mounted an allowlisted host path", untrusted)
+		}
+		if _, err := w.materializeMounts(componentRef{namespace: "team", name: "web"}, t.TempDir(), "sha", files, nil); err != nil {
+			t.Errorf("untrusted_repos=%v: operator namespace under its own allowlist: %v", untrusted, err)
+		}
+		outside := []manifestMount{{From: "/etc/hosts", To: "/app/hosts"}}
+		if _, err := w.materializeMounts(componentRef{namespace: "team", name: "web"}, t.TempDir(), "sha", outside, nil); err == nil {
+			t.Errorf("untrusted_repos=%v: operator namespace mounted a path outside the allowlist", untrusted)
+		}
+	}
+}

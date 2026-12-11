@@ -149,23 +149,32 @@ func (w *Watcher) effectiveMountsPolicy(configured mountsPolicy) mountsPolicy {
 	return narrowMountsPolicy(configured)
 }
 
-// narrowMountsPolicy is the untrusted form of p: "open" becomes "repo-only";
-// "repo-only" and an allowlist are already narrower and stay. repoOnly must be
-// set, not only raw: checkHostPath decides on the flag, and a policy that
-// only said "repo-only" let every host path through.
+// narrowMountsPolicy is the untrusted_repos form of p: "open" becomes
+// "repo-only"; "repo-only" and an allowlist are already narrower and stay.
+// The allowlist is kept on purpose: under untrusted_repos the operator is
+// still the only one who decides the watcher's settings, and an allowlist is
+// that operator naming host paths they are willing to hand to every
+// repository this watcher builds. repoOnly must be set, not only raw:
+// checkHostPath decides on the flag, and a policy that only said "repo-only"
+// let every host path through.
 func narrowMountsPolicy(p mountsPolicy) mountsPolicy {
 	if p.raw == mountsPolicyOpen || p.raw == "" {
-		return mountsPolicy{raw: mountsPolicyRepoOnly, repoOnly: true}
+		return repoOnlyMountsPolicy
 	}
 	return p
 }
 
+var repoOnlyMountsPolicy = mountsPolicy{raw: mountsPolicyRepoOnly, repoOnly: true}
+
 // mountsPolicyFor is the policy a manifest deployed into namespace is held
-// to: the watcher's (already narrowed when untrusted_repos is on), narrowed
-// again for a tenant.
+// to: the watcher's (already narrowed when untrusted_repos is on), and
+// repo-only for a tenant whatever the watcher's is. An allowlist does not
+// carry over to tenants: it names host paths the operator shares with their
+// own repositories, and on a shared node every tenant would get them —
+// one tenant's mounted directory readable by the next.
 func (w *Watcher) mountsPolicyFor(namespace string) mountsPolicy {
 	if tenancy.IsTenant(namespace) {
-		return narrowMountsPolicy(w.mountsPolicy)
+		return repoOnlyMountsPolicy
 	}
 	return w.mountsPolicy
 }

@@ -659,7 +659,7 @@ Once a watcher will build **other people's** repos, this must be turned on — i
 | When enabled | Reason |
 |---|---|
 | **`build.command` is rejected outright** | It **runs the repo's own commands on the host** with the watcher's privileges. For an uncontrolled repo there is no safe way to do this |
-| `mounts.policy` is automatically tightened to `repo-only` | The default `open` lets a manifest mount any host path — including the watcher's own sqlite |
+| `mounts.policy` is automatically tightened to `repo-only` (an `allowlist:` you wrote yourself is kept) | The default `open` lets a manifest mount any host path — including the watcher's own sqlite |
 | `${env.*}` and the `QOOQ_SECRET_` fallback are closed | See the previous section (if `secrets.allow_process_env` is not written explicitly it follows this switch) |
 
 > **Why "reject" instead of "sandbox"**: the reason `build.command` exists is the process runtime
@@ -668,8 +668,9 @@ Once a watcher will build **other people's** repos, this must be turned on — i
 > For untrusted repos, build with a **Dockerfile or `build.template`**; that path goes through the docker sandbox.
 
 **A tenant namespace (`<account>--<ns>`) is always treated as untrusted**, whatever this switch says:
-everything in the table above applies to its targets (and a `file://` repo is refused), while the
-operator's own namespaces on the same watcher keep the switch's setting.
+everything in the table above applies to its targets (and a `file://` repo is refused), and its
+mounts are `repo-only` even under an `allowlist:` (the allowlist is shared with your own
+namespaces only), while the operator's own namespaces on the same watcher keep the switch's setting.
 
 **Regardless of the switch, `build.command` can never read `QOOQ_*` environment variables** (including
 `QOOQ_WATCHER_SECRET_KEY` — that key can unlock **every** namespace's credentials and secrets).

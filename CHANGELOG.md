@@ -31,9 +31,11 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 - Deploy skill: `wait-and-verify.sh` sends the token `qooq up` keeps in `$QOOQ_HOME/token` when
   `QOOQ_TOKEN` / `QOOQ_WATCHER_TOKEN` are unset and the address is loopback, like the CLI.
 - Watcher, tenant namespaces: always treated as untrusted, whatever `untrusted_repos` says
-  (`build.command` refused, mounts narrowed to repo-only, `${env.*}` and the `QOOQ_SECRET_` fallback
-  off, `file://` repos refused). This is a behaviour change for tenants. It also fixes
-  `untrusted_repos` narrowing mounts in name only: host paths were still allowed.
+  (`build.command` refused, mounts narrowed to repo-only even when `mounts.policy` is an
+  `allowlist:`, `${env.*}` and the `QOOQ_SECRET_` fallback off, `file://` repos refused). This is a
+  behaviour change for tenants. It also fixes `untrusted_repos` narrowing mounts in name only: host
+  paths were still allowed. (For the operator's own namespaces, `untrusted_repos` narrows `open` to
+  repo-only and keeps an allowlist the operator wrote.)
 - Watcher, tenant namespaces: a `FROM` built from ARGs (`ARG BASE=...` then `FROM $BASE`) is
   resolved from the global ARG defaults and checked like any other image; a reference that cannot be
   resolved before the build, or a `COPY --from` containing `$`, fails the build. So does a Dockerfile

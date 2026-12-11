@@ -654,7 +654,7 @@ QOOQ_WATCHER_UNTRUSTED_REPOS=true
 | 開啟後 | 原因 |
 |---|---|
 | **`build.command` 直接被拒絕** | 它把 repo 自己的指令**跑在 host 上**、用 watcher 的權限。對不受控的 repo 這件事沒有安全的做法 |
-| `mounts.policy` 自動收緊成 `repo-only` | 預設的 `open` 讓 manifest 掛載任意 host 路徑——包括 watcher 自己的 sqlite |
+| `mounts.policy` 自動收緊成 `repo-only`（你自己寫的 `allowlist:` 保留） | 預設的 `open` 讓 manifest 掛載任意 host 路徑——包括 watcher 自己的 sqlite |
 | `${env.*}` 與 `QOOQ_SECRET_` 退路關閉 | 見上一節（`secrets.allow_process_env` 若沒明寫就跟著這個開關走） |
 
 > **為什麼是「拒絕」而不是「沙箱化」**：`build.command` 存在的理由就是 process runtime
@@ -663,7 +663,8 @@ QOOQ_WATCHER_UNTRUSTED_REPOS=true
 > 不受信任的 repo 請用 **Dockerfile 或 `build.template`** 建置，那條路由 docker 沙箱。
 
 **租戶 namespace（`<account>--<ns>`）一律視為不受信任**，不看這個開關：
-上表每一項都套用到它的 target（`file://` repo 也會被拒絕）；同一台 watcher 上
+上表每一項都套用到它的 target（`file://` repo 也會被拒絕），掛載一律 `repo-only`，
+即使設了 `allowlist:` 也一樣（allowlist 只給你自己的 namespace）；同一台 watcher 上
 operator 自己的 namespace 照開關的設定。
 
 **無論開關如何，`build.command` 永遠讀不到 `QOOQ_*` 環境變數**（包含
