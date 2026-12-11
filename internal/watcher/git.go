@@ -10,6 +10,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/plumbing/transport/ssh"
@@ -72,7 +73,8 @@ type gitAuth struct {
 	// means defaultCloneTimeout.
 	fetchTimeout time.Duration
 	// maxCloneBytes caps what one fetch of a tenant's repository may
-	// download (git.max_clone_bytes, dialguard.go); zero means
+	// download (git.max_clone_bytes, dialguard.go) and what its checkout may
+	// write (checkoutWithinLimit); zero means
 	// defaultMaxCloneBytes. The operator's own repositories are not capped.
 	maxCloneBytes int64
 }
@@ -93,11 +95,7 @@ func (ga gitAuth) fetchContext(t *Target) (context.Context, context.CancelFunc) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	if isTenantSource(t) {
-		limit := ga.maxCloneBytes
-		if limit <= 0 {
-			limit = defaultMaxCloneBytes
-		}
-		ctx = withCloneBudget(ctx, limit)
+		ctx = withCloneBudget(ctx, ga.cloneLimit())
 	}
 	return ctx, cancel
 }
@@ -280,6 +278,11 @@ func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
 	}
 	ctx, cancel := ga.fetchContext(t)
 	defer cancel()
+	// A tenant's download is capped by the guarded transport, but a packfile
+	// compresses: a few MB of zeros check out as gigabytes. So a tenant's
+	// clone stops before the checkout, the tree is measured, and only a tree
+	// under the same cap is written to disk.
+	tenant := isTenantSource(t)
 	var repo *git.Repository
 	err = withAppFallback(t, ga, func(auth transport.AuthMethod) error {
 		var err error
@@ -289,6 +292,7 @@ func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
 			ReferenceName: plumbing.NewBranchReferenceName(t.Branch),
 			SingleBranch:  true,
 			Depth:         1,
+			NoCheckout:    tenant,
 		})
 		if err != nil {
 			return fmt.Errorf("clone: %w", ga.fetchErr(ctx, err))
@@ -303,7 +307,61 @@ func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve HEAD after clone: %w", err)
 	}
+	if tenant {
+		if err := checkoutWithinLimit(repo, head.Hash(), ga.cloneLimit()); err != nil {
+			return "", err
+		}
+	}
 	return head.Hash().String(), nil
+}
+
+// cloneLimit is git.max_clone_bytes with its default applied.
+func (ga gitAuth) cloneLimit() int64 {
+	if ga.maxCloneBytes <= 0 {
+		return defaultMaxCloneBytes
+	}
+	return ga.maxCloneBytes
+}
+
+// checkoutWithinLimit writes commit's tree into a clone made with NoCheckout,
+// after adding up what that would write: every file's size as the object
+// store records it (a blob stored whole in the pack is not inflated for
+// this; one stored as a delta is resolved in memory), counted once per path
+// because that is what a checkout writes. Over limit, nothing is written and the error names
+// git.max_clone_bytes. Submodules are not in the sum and not checked out,
+// as before (the clone never fetched them).
+func checkoutWithinLimit(repo *git.Repository, commit plumbing.Hash, limit int64) error {
+	c, err := repo.CommitObject(commit)
+	if err != nil {
+		return fmt.Errorf("read HEAD commit after clone: %w", err)
+	}
+	tree, err := c.Tree()
+	if err != nil {
+		return fmt.Errorf("read HEAD tree after clone: %w", err)
+	}
+	var total int64
+	stop := errors.New("over the limit")
+	err = tree.Files().ForEach(func(f *object.File) error {
+		total += f.Size
+		if total > limit {
+			return stop
+		}
+		return nil
+	})
+	if errors.Is(err, stop) {
+		return errCheckoutTooLarge{limit: limit}
+	}
+	if err != nil {
+		return fmt.Errorf("measure HEAD tree after clone: %w", err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		return fmt.Errorf("checkout: %w", err)
+	}
+	if err := wt.Checkout(&git.CheckoutOptions{Hash: commit, Force: true}); err != nil {
+		return fmt.Errorf("checkout: %w", err)
+	}
+	return nil
 }
 
 // mkTempCloneDir creates a fresh temp directory for a pipeline run's clone.

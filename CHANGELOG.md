@@ -41,7 +41,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   `auth_type: basic` credential when a target or stack is created (400 if `auth_credential` is also
   given), and API responses mask userinfo in `repo_url`. Existing rows are masked, not migrated.
 - Watcher: git clone and ls-remote time out after `git.clone_timeout` (default 10m), and a tenant's
-  clone stops after downloading `git.max_clone_bytes` (default 1 GiB).
+  clone stops after downloading `git.max_clone_bytes` (default 1 GiB). The same limit applies to the
+  size of the files a tenant's checkout would write, measured from the tree before anything is
+  written, so a small, highly compressed download can no longer unpack into gigabytes.
 - Watcher: `run.env_file` refuses anything that is not a regular file (a FIFO no longer blocks the
   pipeline) and caps what it reads.
 - qooqd and the watcher reject JSON request bodies over 4 MiB with 413 (image load/build and source

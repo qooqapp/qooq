@@ -235,6 +235,15 @@ func (e errCloneTooLarge) Error() string {
 		"keep large files out of it (build artifacts, media, datasets)", e.limit)
 }
 
+// errCheckoutTooLarge is a tenant clone whose files would take more than
+// git.max_clone_bytes once checked out, however small the download was.
+type errCheckoutTooLarge struct{ limit int64 }
+
+func (e errCheckoutTooLarge) Error() string {
+	return fmt.Sprintf("the repository's files add up to more than the %d bytes a checkout may write here (git.max_clone_bytes); "+
+		"keep large files out of it (build artifacts, media, datasets)", e.limit)
+}
+
 // withCloneBudget makes the guarded requests made under ctx share one byte
 // budget of limit. limit <= 0 leaves ctx unchanged.
 func withCloneBudget(ctx context.Context, limit int64) context.Context {

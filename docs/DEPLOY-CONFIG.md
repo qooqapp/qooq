@@ -702,8 +702,10 @@ QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # default 1 GiB: tenant namespaces 
 
 - **`git.clone_timeout`** applies to every repository: a remote that accepts the connection and then sends nothing
   no longer holds a sweep worker forever. The error names the setting.
-- **`git.max_clone_bytes`** applies only to tenant namespaces (`<account>--<ns>`): what one clone may download, summed
-  over its requests. Past it the clone stops with an error that names the setting. Your own repositories are not capped.
+- **`git.max_clone_bytes`** applies only to tenant namespaces (`<account>--<ns>`), twice: to what one clone may download,
+  summed over its requests, and to the size of the files the checkout would write (measured before anything is
+  written, so a small, highly compressed download cannot unpack into gigabytes). Past either, the clone fails with an
+  error that names the setting. Your own repositories are not capped.
 - Either set to zero or a negative value: the watcher refuses to start.
 
 ## Connecting Multiple Projects: Where the Settings Go

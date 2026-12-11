@@ -696,8 +696,9 @@ QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # 預設 1 GiB：只對租戶 names
 ```
 
 - **`git.clone_timeout`** 對所有 repo 生效：遠端接受連線後就不再送資料，不會再永遠佔住一個 sweep worker。錯誤訊息會點名這個設定。
-- **`git.max_clone_bytes`** 只對租戶 namespace（`<account>--<ns>`）生效：一次 clone 所有請求加總能下載多少。
-  超過就中止，錯誤訊息點名這個設定。你自己的 repo 不設上限。
+- **`git.max_clone_bytes`** 只對租戶 namespace（`<account>--<ns>`）生效，管兩件事：一次 clone 所有請求加總能下載多少，
+  以及 checkout 會寫出的檔案加總多大（寫入任何檔案之前先量，所以壓縮率極高的小下載量不會解開成好幾 GB）。
+  任一項超過就失敗，錯誤訊息點名這個設定。你自己的 repo 不設上限。
 - 任一個設成 0 或負數：watcher 拒絕啟動。
 
 ## 多個專案要互連：設定寫在哪

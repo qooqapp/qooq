@@ -136,8 +136,9 @@ const (
 	// configGitCloneTimeout bounds one clone or ls-remote (default 10m).
 	configGitCloneTimeout = "git.clone_timeout"
 	// configGitMaxCloneBytes caps what one fetch of a tenant namespace's
-	// repository may download (default 1 GiB; dialguard.go). The operator's
-	// own repositories are not capped.
+	// repository may download (default 1 GiB; dialguard.go), and the size of
+	// the files its checkout may write (checkoutWithinLimit, git.go). The
+	// operator's own repositories are not capped.
 	configGitMaxCloneBytes = "git.max_clone_bytes"
 
 	// configBackupDir/Interval/Keep (risk #6) drive scheduled sqlite backups.
