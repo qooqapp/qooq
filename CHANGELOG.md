@@ -71,7 +71,9 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   compared by value, not by ciphertext.
 - Watcher: deploy, upload and stack deploys take the cross-process claim too, so two watchers
   sharing a database no longer deploy the same target at once; a request for a target another
-  watcher holds gets 423.
+  watcher holds gets 423. A watcher keeps its instance id across restarts (stored 0600 next to the
+  sqlite file, or in `mounts.dir` with postgres), so after a crash or kill mid-build it no longer
+  answers 423 to its own leftover claim, or holds its stack projects, until the lease runs out.
 - qooqd API docs: `openapi.yaml` was invalid YAML (an unquoted description), so `/docs` could not
   load it.
 - Deps: `go.opentelemetry.io/otel` bumped to v1.47.0 (GO-2026-6974).

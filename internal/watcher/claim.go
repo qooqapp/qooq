@@ -56,7 +56,8 @@ const (
 	claimRenewInterval = 30 * time.Second
 )
 
-// newInstanceID identifies this watcher process in claimed_by. The hostname is
+// newInstanceID mints the id a watcher installation claims under; it is kept
+// across restarts by loadInstanceID (instanceid.go). The hostname is
 // there so an operator reading the column learns which machine is holding a
 // target; the ULID is what actually makes it unique, because two watchers on
 // one host (or one host restarted into a reused pid) must not be able to claim

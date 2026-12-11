@@ -5,6 +5,7 @@
 *.db
 *.db-wal
 *.db-shm
+*.db.instance
 
 # compose secrets (QOOQ_TOKEN etc.) — never commit
 # The patterns are deliberately wider than `.env`: a timestamped backup of a

@@ -314,11 +314,15 @@ type Watcher struct {
 	// namespaceBuilds caps how many of one namespace's targets may build at
 	// once (config sweep.builds_per_namespace); 0 means no cap.
 	namespaceBuilds int
-	// instanceID names this watcher process in targets.claimed_by, so two
-	// watchers sharing a database can tell each other's work apart. Set once
-	// in OnStart and never changed — a claim renewed under a different id
-	// would look like someone else's.
+	// instanceID names this watcher installation in targets.claimed_by, so
+	// two watchers sharing a database can tell each other's work apart. Set
+	// once in OnStart from a file that survives restarts (instanceid.go) and
+	// never changed — a claim renewed under a different id would look like
+	// someone else's.
 	instanceID string
+	// instanceLock is the flocked file instanceID was read from, held open
+	// for the life of the process (instanceid.go). Nil under a temporary id.
+	instanceLock *os.File
 
 	// stackWake asks the stack worker for a pass; stackBusy keeps at most one
 	// pass queued, since a pass already looks at every stack.
@@ -448,7 +452,9 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 	// Logged on every boot because it is the only way to read targets.claimed_by
 	// afterwards and tell which process a claim belongs to — the same reason the
 	// advertise-host detection logs its choice.
-	m.instanceID = newInstanceID()
+	if err := m.initInstanceID(); err != nil {
+		return err
+	}
 	m.log.Info("watcher instance id", zap.String("instance", m.instanceID))
 
 	if err := m.lockDownDBFile(); err != nil {
@@ -695,6 +701,9 @@ func (m *Watcher) OnStop(ctx context.Context) error {
 	}
 	if m.backupCancel != nil {
 		m.backupCancel()
+	}
+	if m.instanceLock != nil {
+		m.instanceLock.Close()
 	}
 	m.log.Info("Stopped " + ModuleName)
 	return nil
