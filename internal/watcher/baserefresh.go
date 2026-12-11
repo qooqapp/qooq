@@ -3,9 +3,12 @@ package watcher
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -80,15 +83,23 @@ func (b *baseRefresher) due(ref string, now time.Time) bool {
 // checked after substituting the global ARGs' defaults; one that cannot be
 // resolved for certain fails a tenant's build, naming the instruction
 // (dockerfileImageRefs). The refresh list itself still skips ARG references.
+//
+// A Dockerfile this cannot read (a line past the scanner's 1 MiB, say) is
+// left to the build to report — except for a tenant, whose images would then
+// go unchecked: that fails the build here, saying why.
 func (w *Watcher) refreshBaseImages(ctx context.Context, namespace, path string) error {
+	tenant := tenancy.IsTenant(namespace)
 	refs, _, err := dockerfileRefs(path)
 	if err != nil {
+		if tenant {
+			return unreadableDockerfile(path, err)
+		}
 		return nil // the build reads the same file and reports the real error
 	}
-	if tenancy.IsTenant(namespace) {
+	if tenant {
 		all, err := dockerfileImageRefs(path)
 		if err != nil {
-			return nil // as above
+			return unreadableDockerfile(path, err)
 		}
 		for _, r := range all {
 			name := r.instr + " " + r.ref
@@ -122,6 +133,18 @@ func (w *Watcher) refreshBaseImages(ctx context.Context, namespace, path string)
 		w.log.Info("refreshed base image", zap.String("image", ref))
 	}
 	return nil
+}
+
+// unreadableDockerfile is a tenant's build refused because the images its
+// Dockerfile names could not be checked. The local path is left out: it is
+// the watcher's temp directory, not anything in the tenant's repository.
+func unreadableDockerfile(path string, err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return fmt.Errorf("%s: qooq could not read it to check the images it uses, so the build is refused: %w",
+		filepath.Base(path), err)
 }
 
 // dockerfileBases lists the external images a Dockerfile builds FROM, in

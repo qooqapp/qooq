@@ -36,7 +36,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   `untrusted_repos` narrowing mounts in name only: host paths were still allowed.
 - Watcher, tenant namespaces: a `FROM` built from ARGs (`ARG BASE=...` then `FROM $BASE`) is
   resolved from the global ARG defaults and checked like any other image; a reference that cannot be
-  resolved before the build, or a `COPY --from` containing `$`, fails the build.
+  resolved before the build, or a `COPY --from` containing `$`, fails the build. So does a Dockerfile
+  the check cannot read (for example a line over 1 MiB), which used to skip the check and build.
 - Watcher: credentials embedded in an http(s) `repo_url` are moved to an encrypted
   `auth_type: basic` credential when a target or stack is created (400 if `auth_credential` is also
   given), and API responses mask userinfo in `repo_url`. Existing rows are masked, not migrated.

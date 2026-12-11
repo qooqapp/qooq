@@ -95,3 +95,31 @@ func TestNonTenantARGImageIsUnchanged(t *testing.T) {
 		t.Errorf("non-tenant refresh = %v, want nil", err)
 	}
 }
+
+// A Dockerfile the checker cannot read (here a line past the scanner's 1 MiB)
+// used to skip the image check and build anyway, so the FROM after it was
+// never looked at. A tenant's build now fails, saying why; outside a tenant
+// namespace it is still left to the build to report.
+func TestTenantUnreadableDockerfileFailsClosed(t *testing.T) {
+	withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
+	dockerfile := "# " + strings.Repeat("x", 2<<20) + "\nFROM reg.example.test:5000/x\n"
+	err, hits := tenantBuild(t, dockerfile)
+	if err == nil || !strings.Contains(err.Error(), "could not read it to check the images") {
+		t.Fatalf("pipeline err = %v, want the unreadable-Dockerfile refusal", err)
+	}
+	if strings.Contains(err.Error(), os.TempDir()) || strings.Contains(err.Error(), "/") {
+		t.Errorf("refusal names a local path: %v", err)
+	}
+	if builtImage(hits) {
+		t.Errorf("the build node was asked to build")
+	}
+
+	p := filepath.Join(t.TempDir(), "Dockerfile")
+	if err := os.WriteFile(p, []byte(dockerfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := &Watcher{log: zap.NewNop()}
+	if err := w.refreshBaseImages(t.Context(), "default", p); err != nil {
+		t.Errorf("non-tenant refresh = %v, want nil (left to the build)", err)
+	}
+}
