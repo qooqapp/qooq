@@ -3,6 +3,7 @@ package watcher
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -197,12 +198,24 @@ func (w *Watcher) checkRepoURLAllowed(raw, namespace string) error {
 	}
 	ep, err := transport.NewEndpoint(strings.TrimSpace(raw))
 	if err != nil {
-		return fmt.Errorf("repo_url: %w", err)
+		// url.Error repeats the URL verbatim, credentials and all; this
+		// message reaches stack status and logs, so only the reason is kept.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return fmt.Errorf("repo_url is not a valid repository URL: %v", err)
 	}
 	if ep.Protocol == "file" {
+		if tenancy.IsTenant(namespace) {
+			// The switch below would not help: a tenant is untrusted whatever
+			// it says, so naming it only sends the reader to the wrong place.
+			return fmt.Errorf("repo_url %q is on this machine's disk; repositories in this namespace "+
+				"must be cloned over https", redactRepoURL(raw))
+		}
 		return fmt.Errorf("repo_url %q is on this machine's disk, which this watcher does not clone from "+
 			"(set %s=false only if every repository this watcher builds is trusted)",
-			raw, "QOOQ_WATCHER_UNTRUSTED_REPOS")
+			redactRepoURL(raw), "QOOQ_WATCHER_UNTRUSTED_REPOS")
 	}
 	return nil
 }

@@ -85,3 +85,45 @@ func TestUntrustedStackCannotNameALocalRepoProject(t *testing.T) {
 		t.Errorf("trusted watcher refused a local stack project: %v", err)
 	}
 }
+
+// A repo: project URL the endpoint parser rejects used to come back with the
+// URL verbatim in the error (url.Error), which becomes the stack's status
+// message: userinfo included. Neither that nor the local-disk refusal repeats
+// a password.
+func TestStackProjectRepoErrorsDoNotRepeatCredentials(t *testing.T) {
+	r, err := parseStackManifest([]byte(twoProjectStack))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Watcher{untrustedRepos: true, db: newTestDB(t)}
+	stack := testStack()
+	for _, repo := range []string{
+		"https://bot:s3cret-pw@exa mple.test/x.git",
+		"file://bot:s3cret-pw@localhost/srv/git/x.git",
+	} {
+		api := r.Projects["api"]
+		api.Repo = repo
+		r.Projects["api"] = api
+		_, _, err := w.reconcileProjects(stack, r)
+		if err == nil {
+			t.Fatalf("%s: accepted", repo)
+		}
+		if strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s: error repeats the password: %v", repo, err)
+		}
+	}
+}
+
+// A tenant's file:// refusal does not point at untrusted_repos: tenants are
+// untrusted whatever that switch says, so turning it off would change nothing.
+func TestTenantLocalRepoRefusalDoesNotNameTheSwitch(t *testing.T) {
+	w := &Watcher{}
+	err := w.checkRepoURLAllowed("file:///srv/git/other.git", tenantNS)
+	if err == nil || strings.Contains(err.Error(), "UNTRUSTED_REPOS") || !strings.Contains(err.Error(), "https") {
+		t.Errorf("tenant file:// refusal = %v, want one that says https and not the switch", err)
+	}
+	w = &Watcher{untrustedRepos: true}
+	if err := w.checkRepoURLAllowed("file:///srv/git/other.git", "team"); err == nil || !strings.Contains(err.Error(), "UNTRUSTED_REPOS") {
+		t.Errorf("operator namespace under untrusted_repos = %v, want it to name the switch", err)
+	}
+}
