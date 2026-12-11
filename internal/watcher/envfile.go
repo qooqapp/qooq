@@ -144,7 +144,7 @@ func (m *Watcher) resolveEnvFilePath(ref componentRef, cloneDir, entry string) (
 
 	switch classifyMountSource(entry) {
 	case mountSourceHost:
-		if err := m.mountsPolicy.checkHostPath(entry); err != nil {
+		if err := m.mountsPolicyFor(ref.namespace).checkHostPath(entry); err != nil {
 			return "", fmt.Errorf("env_file %q: %w", entry, err)
 		}
 		return entry, nil

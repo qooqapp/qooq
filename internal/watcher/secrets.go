@@ -9,6 +9,8 @@ import (
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+
+	"github.com/qooqapp/qooq/pkg/tenancy"
 )
 
 // The per-namespace secret store, the second half of what
@@ -157,11 +159,14 @@ type secretResolver struct {
 	allowProcessEnv bool
 }
 
+// A tenant namespace never reads the process environment, whatever
+// allow_process_env says: the environment is the watcher's, not the
+// tenant's (trust.go, untrustedFor).
 func (w *Watcher) newSecretResolver(namespace string) *secretResolver {
 	return &secretResolver{
 		w:               w,
 		namespace:       namespace,
-		allowProcessEnv: w.allowProcessEnv,
+		allowProcessEnv: w.allowProcessEnv && !tenancy.IsTenant(namespace),
 	}
 }
 

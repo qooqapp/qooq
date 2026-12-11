@@ -662,6 +662,10 @@ QOOQ_WATCHER_UNTRUSTED_REPOS=true
 > 而一個不完整的沙箱比明確說不更糟：它讀起來像安全，而 manifest 會繞過去。
 > 不受信任的 repo 請用 **Dockerfile 或 `build.template`** 建置，那條路由 docker 沙箱。
 
+**租戶 namespace（`<account>--<ns>`）一律視為不受信任**，不看這個開關：
+上表每一項都套用到它的 target（`file://` repo 也會被拒絕）；同一台 watcher 上
+operator 自己的 namespace 照開關的設定。
+
 **無論開關如何，`build.command` 永遠讀不到 `QOOQ_*` 環境變數**（包含
 `QOOQ_WATCHER_SECRET_KEY`——那把鑰匙能解開**每一個** namespace 的憑證與 secret）。
 其餘環境變數照常繼承，因為 build 真的可能需要（toolchain 的 cache 路徑、proxy 設定）。

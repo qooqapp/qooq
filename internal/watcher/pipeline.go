@@ -857,7 +857,7 @@ func (w *Watcher) runProcessPipeline(ctx context.Context, t *Target, dir, headHa
 		// happens at the one place that decides to run a repository's command
 		// at all — and so a future second caller has to make the same decision
 		// explicitly rather than inherit it.
-		if err := w.checkBuildCommandAllowed(); err != nil {
+		if err := w.checkBuildCommandAllowed(namespaceOf(t)); err != nil {
 			return err
 		}
 		if err := w.runBuildCommand(ctx, t, dir, mf.Build.Command); err != nil {

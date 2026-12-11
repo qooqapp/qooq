@@ -667,6 +667,10 @@ Once a watcher will build **other people's** repos, this must be turned on — i
 > And an incomplete sandbox is worse than a plain no: it reads as secure, while a manifest can get around it.
 > For untrusted repos, build with a **Dockerfile or `build.template`**; that path goes through the docker sandbox.
 
+**A tenant namespace (`<account>--<ns>`) is always treated as untrusted**, whatever this switch says:
+everything in the table above applies to its targets (and a `file://` repo is refused), while the
+operator's own namespaces on the same watcher keep the switch's setting.
+
 **Regardless of the switch, `build.command` can never read `QOOQ_*` environment variables** (including
 `QOOQ_WATCHER_SECRET_KEY` — that key can unlock **every** namespace's credentials and secrets).
 Other environment variables are inherited as usual, because a build may really need them (toolchain cache paths, proxy settings).

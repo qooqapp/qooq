@@ -228,7 +228,7 @@ func (m *Watcher) materializeMounts(ref componentRef, cloneDir, sha7 string, fil
 		var hostPath string
 		switch classifyMountSource(decl.From) {
 		case mountSourceHost:
-			if err := m.mountsPolicy.checkHostPath(decl.From); err != nil {
+			if err := m.mountsPolicyFor(ref.namespace).checkHostPath(decl.From); err != nil {
 				return err
 			}
 			hostPath = filepath.Clean(decl.From)

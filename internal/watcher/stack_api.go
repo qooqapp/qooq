@@ -45,7 +45,7 @@ func (w *Watcher) handleCreateStack(c *gin.Context) {
 		respondErr(c, http.StatusBadRequest, errors.New("repo_url is required (the repository holding qooq.stack.yaml)"))
 		return
 	}
-	if err := w.checkRepoURLAllowed(req.RepoURL); err != nil {
+	if err := w.checkRepoURLAllowed(req.RepoURL, req.Name); err != nil {
 		respondErr(c, http.StatusBadRequest, err)
 		return
 	}

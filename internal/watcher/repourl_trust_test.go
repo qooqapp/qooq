@@ -28,15 +28,15 @@ func TestUntrustedRepositoriesCannotCloneFromThisMachine(t *testing.T) {
 	trusted := &Watcher{untrustedRepos: false}
 	untrusted := &Watcher{untrustedRepos: true}
 	for _, raw := range local {
-		if err := trusted.checkRepoURLAllowed(raw); err != nil {
+		if err := trusted.checkRepoURLAllowed(raw, ""); err != nil {
 			t.Errorf("trusted watcher refused local %s: %v", raw, err)
 		}
-		if err := untrusted.checkRepoURLAllowed(raw); err == nil {
+		if err := untrusted.checkRepoURLAllowed(raw, ""); err == nil {
 			t.Errorf("untrusted watcher accepted local %s", raw)
 		}
 	}
 	for _, raw := range remote {
-		if err := untrusted.checkRepoURLAllowed(raw); err != nil {
+		if err := untrusted.checkRepoURLAllowed(raw, ""); err != nil {
 			t.Errorf("untrusted watcher refused remote %s: %v", raw, err)
 		}
 	}

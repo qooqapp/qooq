@@ -85,12 +85,12 @@ func TestBuildCommandEnvDropsEveryQooqVariable(t *testing.T) {
 // still runs as the watcher, with its filesystem and its network. It is refused.
 func TestUntrustedRepositoriesCannotRunBuildCommandAtAll(t *testing.T) {
 	trusted := &Watcher{log: zap.NewNop(), untrustedRepos: false}
-	if err := trusted.checkBuildCommandAllowed(); err != nil {
+	if err := trusted.checkBuildCommandAllowed(""); err != nil {
 		t.Fatalf("a trusted watcher refused build.command: %v", err)
 	}
 
 	untrusted := &Watcher{log: zap.NewNop(), untrustedRepos: true}
-	err := untrusted.checkBuildCommandAllowed()
+	err := untrusted.checkBuildCommandAllowed("")
 	if err == nil {
 		t.Fatal("an untrusted watcher allowed build.command")
 	}

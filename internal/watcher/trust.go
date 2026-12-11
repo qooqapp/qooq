@@ -1,11 +1,14 @@
 package watcher
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
+
+	"github.com/qooqapp/qooq/pkg/tenancy"
 )
 
 // Build isolation — the last of the three shared-node blockers.
@@ -82,11 +85,50 @@ func errUntrustedBuildCommand() error {
 		"QOOQ_WATCHER_UNTRUSTED_REPOS")
 }
 
-// checkBuildCommandAllowed refuses build.command when repositories are not
-// trusted.
-func (w *Watcher) checkBuildCommandAllowed() error {
+// A tenant namespace ("<account>--<ns>", pkg/tenancy) is always untrusted,
+// whatever untrusted_repos says: its repository belongs to someone other
+// than the person running the watcher by definition, so the single-operator
+// assumption the switch exists for never holds for it. Everything the switch
+// turns on applies per target — build.command refused, mounts narrowed to
+// repo-only, ${env.*} and the QOOQ_SECRET_ fallback off, no file:// repos —
+// so one watcher can serve its operator's own namespaces as trusted and
+// tenants as untrusted at once.
+
+// untrustedFor reports whether repositories deployed into namespace are
+// untrusted.
+func (w *Watcher) untrustedFor(namespace string) bool {
+	return w.untrustedRepos || tenancy.IsTenant(namespace)
+}
+
+// requestNamespace is the namespace a create request's deploy_spec names, or
+// "" when it names none or does not parse (the handler refuses the latter on
+// its own a few lines later).
+func requestNamespace(deploySpec []byte) string {
+	if len(deploySpec) == 0 {
+		return ""
+	}
+	spec, err := parseDeploySpec(string(deploySpec))
+	if err != nil {
+		return ""
+	}
+	return spec.Namespace
+}
+
+// errTenantBuildCommand is errUntrustedBuildCommand for a tenant namespace,
+// where no watcher setting changes the answer.
+func errTenantBuildCommand() error {
+	return errors.New("build.command is not available for this namespace: it runs the repository's own " +
+		"command directly on the host. Build with a Dockerfile or build.template instead")
+}
+
+// checkBuildCommandAllowed refuses build.command when repositories deployed
+// into namespace are not trusted.
+func (w *Watcher) checkBuildCommandAllowed(namespace string) error {
 	if w.untrustedRepos {
 		return errUntrustedBuildCommand()
+	}
+	if tenancy.IsTenant(namespace) {
+		return errTenantBuildCommand()
 	}
 	return nil
 }
@@ -104,10 +146,28 @@ func (w *Watcher) effectiveMountsPolicy(configured mountsPolicy) mountsPolicy {
 	if !w.untrustedRepos {
 		return configured
 	}
-	if configured.raw == mountsPolicyOpen {
-		return mountsPolicy{raw: mountsPolicyRepoOnly}
+	return narrowMountsPolicy(configured)
+}
+
+// narrowMountsPolicy is the untrusted form of p: "open" becomes "repo-only";
+// "repo-only" and an allowlist are already narrower and stay. repoOnly must be
+// set, not only raw: checkHostPath decides on the flag, and a policy that
+// only said "repo-only" let every host path through.
+func narrowMountsPolicy(p mountsPolicy) mountsPolicy {
+	if p.raw == mountsPolicyOpen || p.raw == "" {
+		return mountsPolicy{raw: mountsPolicyRepoOnly, repoOnly: true}
 	}
-	return configured
+	return p
+}
+
+// mountsPolicyFor is the policy a manifest deployed into namespace is held
+// to: the watcher's (already narrowed when untrusted_repos is on), narrowed
+// again for a tenant.
+func (w *Watcher) mountsPolicyFor(namespace string) mountsPolicy {
+	if tenancy.IsTenant(namespace) {
+		return narrowMountsPolicy(w.mountsPolicy)
+	}
+	return w.mountsPolicy
 }
 
 // checkRepoURLAllowed refuses a repository on the watcher's own disk when
@@ -122,8 +182,8 @@ func (w *Watcher) effectiveMountsPolicy(configured mountsPolicy) mountsPolicy {
 //
 // Defence in depth: the external manager already admits only https URLs on public
 // hosts. Network destinations are not judged here.
-func (w *Watcher) checkRepoURLAllowed(raw string) error {
-	if !w.untrustedRepos {
+func (w *Watcher) checkRepoURLAllowed(raw, namespace string) error {
+	if !w.untrustedFor(namespace) {
 		return nil
 	}
 	ep, err := transport.NewEndpoint(strings.TrimSpace(raw))

@@ -253,7 +253,7 @@ func (w *Watcher) handleCreateTarget(c *gin.Context) {
 			respondErr(c, http.StatusBadRequest, errors.New("repo_url is required"))
 			return
 		}
-		if err := w.checkRepoURLAllowed(req.RepoURL); err != nil {
+		if err := w.checkRepoURLAllowed(req.RepoURL, requestNamespace(req.DeploySpec)); err != nil {
 			respondErr(c, http.StatusBadRequest, err)
 			return
 		}

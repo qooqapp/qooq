@@ -268,7 +268,7 @@ func (w *Watcher) desiredProjectTarget(stack *Stack, name string, project stackP
 		// field in the manifest).
 		// The stack manifest lives in the repository, so this URL is as
 		// untrusted as the repository is.
-		if err := w.checkRepoURLAllowed(project.Repo); err != nil {
+		if err := w.checkRepoURLAllowed(project.Repo, stack.Name); err != nil {
 			return nil, err
 		}
 		t.RepoURL = project.Repo

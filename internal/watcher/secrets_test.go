@@ -86,7 +86,9 @@ func TestProcessEnvIsGatedByTheSameSwitch(t *testing.T) {
 	t.Setenv("QOOQ_SECRET_SHARED", "from-environment")
 	t.Setenv("PLAIN_VALUE", "from-environment")
 
-	allowed := secretWatcher(t, true).newSecretResolver("alice--prod")
+	// A non-tenant namespace: a tenant never reads the environment
+	// (TestTenantIsAlwaysUntrusted).
+	allowed := secretWatcher(t, true).newSecretResolver("team")
 	if got, ok := allowed.lookup("SHARED"); !ok || got != "from-environment" {
 		t.Errorf("with the switch on, the QOOQ_SECRET_ fallback should work: %q %v", got, ok)
 	}
@@ -94,7 +96,7 @@ func TestProcessEnvIsGatedByTheSameSwitch(t *testing.T) {
 		t.Errorf("with the switch on, ${env.*} should work: %q %v", got, ok)
 	}
 
-	denied := secretWatcher(t, false).newSecretResolver("alice--prod")
+	denied := secretWatcher(t, false).newSecretResolver("team")
 	if got, ok := denied.lookup("SHARED"); ok {
 		t.Errorf("with the switch off, the QOOQ_SECRET_ fallback still resolved: %q", got)
 	}
