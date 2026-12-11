@@ -120,12 +120,26 @@ func shouldRestart(policy, reason string, lastExitCode int) bool {
 // It takes the per-component lock itself, re-reads the persisted state, and
 // is idempotent: if a restart is already scheduled (BackoffUntil is in the
 // future) or the container is already actually running, it is a no-op.
-func (s *Service) EvaluateRestart(ctx context.Context, id, reason string) {
+//
+// containerID is the container the trigger was about: the one that died, the
+// one whose probe failed, the one reconcile saw down. A trigger can wait on
+// the per-id lock while an upsert replaces that container, and by the time it
+// gets in, the record describes the new one. Acting then restarts a container
+// nothing was wrong with (and the watcher, seeing RestartCount go up during
+// its verification window, rolls the new version back), so a trigger about a
+// container that is no longer the component's is dropped.
+func (s *Service) EvaluateRestart(ctx context.Context, id, containerID, reason string) {
 	lock := s.lockFor(id)
 	lock.Lock()
 
 	comp, err := s.store.GetComponent(id)
 	if err != nil {
+		lock.Unlock()
+		return
+	}
+	if comp.Status.ContainerID != containerID {
+		s.log.Info("restart manager: trigger was about a container this component no longer runs; ignoring",
+			"id", id, "reason", reason, "trigger_container", containerID, "current_container", comp.Status.ContainerID)
 		lock.Unlock()
 		return
 	}
@@ -220,7 +234,7 @@ func (s *Service) EvaluateRestart(ctx context.Context, id, reason string) {
 	lock.Unlock()
 
 	time.AfterFunc(backoff, func() {
-		s.recoverRestartPanic(ctx, id, reason, func() { s.performRestart(ctx, id, reason) })
+		s.recoverRestartPanic(ctx, id, reason, func() { s.performRestart(ctx, id, containerID, reason) })
 	})
 }
 
@@ -252,7 +266,11 @@ func (s *Service) recoverRestartPanic(ctx context.Context, id, reason string, fn
 // via the timer scheduled by EvaluateRestart, and re-validates everything
 // under the per-component lock before touching the runtime, so a change of
 // mind (Stop, Remove, a concurrent restart) in the meantime is respected.
-func (s *Service) performRestart(ctx context.Context, id, reason string) {
+// containerID is the container EvaluateRestart scheduled this for: if an
+// upsert, rollback or another restart has put a different one in place, or a
+// manual Start/Upsert/Rollback cleared the scheduled backoff, the restart is
+// stale and is dropped.
+func (s *Service) performRestart(ctx context.Context, id, containerID, reason string) {
 	lock := s.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -271,6 +289,16 @@ func (s *Service) performRestart(ctx context.Context, id, reason string) {
 		return
 	}
 	if comp.Status.DesiredState != DesiredRunning {
+		return
+	}
+	if comp.Status.ContainerID != containerID {
+		s.log.Info("restart manager: scheduled restart is for a container this component no longer runs; dropping it",
+			"id", id, "reason", reason, "scheduled_for", containerID, "current_container", comp.Status.ContainerID)
+		return
+	}
+	if comp.Status.BackoffUntil.IsZero() {
+		// Start, Upsert and Rollback clear the backoff: whatever this timer
+		// was scheduled for has been dealt with by hand since.
 		return
 	}
 

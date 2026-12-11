@@ -108,7 +108,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			// while we still want it running: let the restart manager decide.
 			// It re-reads the record and takes the lock itself, so this runs
 			// after the adopt above rather than inside it.
-			s.EvaluateRestart(ctx, comp.ID, RestartReasonDrift)
+			s.EvaluateRestart(ctx, comp.ID, string(cs.ID), RestartReasonDrift)
 		}
 	}
 
@@ -271,7 +271,7 @@ func (s *Service) reconcileMissing(ctx context.Context, comp *Component) {
 	// deploy interrupted mid-create) falls through to the plain bookkeeping
 	// below regardless of DesiredState.
 	if comp.Status.DesiredState == DesiredRunning && comp.Status.ContainerID != "" {
-		s.EvaluateRestart(ctx, comp.ID, RestartReasonDrift)
+		s.EvaluateRestart(ctx, comp.ID, comp.Status.ContainerID, RestartReasonDrift)
 		return
 	}
 

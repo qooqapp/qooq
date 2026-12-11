@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -25,7 +24,7 @@ func TestRestartGivesUpOnARuntimeThatDoesNotAnswer(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		s.performRestart(context.Background(), comp.ID, RestartReasonCrash)
+		performRestartNow(t, s, comp.ID, RestartReasonCrash)
 		close(done)
 	}()
 	select {

@@ -62,7 +62,7 @@ func TestEvaluateRestart_PolicyNoDoesNotRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 	got, _ := st.GetComponent(comp.ID)
 	if !got.Status.BackoffUntil.IsZero() {
@@ -94,7 +94,7 @@ func TestEvaluateRestart_OnFailureOnlyRestartsNonZeroExit(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+		evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 		got, _ := st.GetComponent(comp.ID)
 		if !got.Status.BackoffUntil.IsZero() {
@@ -116,7 +116,7 @@ func TestEvaluateRestart_OnFailureOnlyRestartsNonZeroExit(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+		evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 		got, _ := st.GetComponent(comp.ID)
 		if got.Status.BackoffUntil.IsZero() {
@@ -416,7 +416,7 @@ func TestEvaluateRestart_DefaultRestarts(t *testing.T) {
 	if err := st.SaveComponent(fresh); err != nil {
 		t.Fatal(err)
 	}
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 	got, _ := st.GetComponent(comp.ID)
 	if got.Status.RestartCount != 1 {
 		t.Errorf("RestartCount = %d, want 1: the default must bring it back", got.Status.RestartCount)

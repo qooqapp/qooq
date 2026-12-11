@@ -30,7 +30,7 @@ func TestRestartKeepsTheAdvertiseHostTheEnvWasResolvedWith(t *testing.T) {
 
 	host = "10.0.0.2"
 	for _, reason := range []string{RestartReasonCrash, RestartReasonDrift, RestartReasonHealth} {
-		s.performRestart(context.Background(), comp.ID, reason)
+		performRestartNow(t, s, comp.ID, reason)
 		got, _ := st.GetComponent(comp.ID)
 		if got.Status.LastRestartAt.IsZero() {
 			t.Fatalf("%s: restart did not run", reason)

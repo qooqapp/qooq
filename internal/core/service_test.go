@@ -89,7 +89,7 @@ func TestEvaluateRestart_StableWindowResetsCount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 	got, _ := st.GetComponent(comp.ID)
 	if got.Status.RestartCount != 1 {
@@ -474,7 +474,7 @@ func TestEvaluateRestart_ExhaustsAfterMaxConsecutiveRestarts(t *testing.T) {
 	// clear it between iterations to simulate the scheduled restart having
 	// already fired without re-running the real container recreation.
 	for i := 0; i < maxConsecutiveRestarts; i++ {
-		s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+		evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 		got, _ := st.GetComponent(comp.ID)
 		if got.Status.RestartExhausted {
 			break
@@ -499,7 +499,7 @@ func TestEvaluateRestart_ExhaustsAfterMaxConsecutiveRestarts(t *testing.T) {
 	// Further evaluations must be a no-op: RestartExhausted short-circuits
 	// EvaluateRestart before it touches RestartCount again.
 	before := got.Status.RestartCount
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 	after, _ := st.GetComponent(comp.ID)
 	if after.Status.RestartCount != before {
 		t.Errorf("RestartCount changed after exhaustion: %d -> %d, want unchanged", before, after.Status.RestartCount)
@@ -590,7 +590,7 @@ func TestEvaluateRestart_SkipsWhenInspectShowsRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonCrash)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 	got, _ := st.GetComponent(comp.ID)
 	if !got.Status.BackoffUntil.IsZero() {
@@ -618,7 +618,7 @@ func TestEvaluateRestart_HealthReasonBypassesRunningShortCircuit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonHealth)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonHealth)
 
 	got, _ := st.GetComponent(comp.ID)
 	if got.Status.BackoffUntil.IsZero() {
@@ -641,7 +641,7 @@ func TestEvaluateRestart_NoopWhenDesiredStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonDrift)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonDrift)
 
 	got, _ := st.GetComponent(comp.ID)
 	if !got.Status.BackoffUntil.IsZero() {
@@ -668,7 +668,7 @@ func TestEvaluateRestart_AlreadyScheduledIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonDrift)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonDrift)
 	afterFirst, _ := st.GetComponent(comp.ID)
 	if afterFirst.Status.RestartCount != 1 {
 		t.Fatalf("after first trigger RestartCount = %d, want 1", afterFirst.Status.RestartCount)
@@ -676,7 +676,7 @@ func TestEvaluateRestart_AlreadyScheduledIsIdempotent(t *testing.T) {
 
 	// Second trigger (e.g. a health check firing moments later) while the
 	// first restart is still pending must not schedule another one.
-	s.EvaluateRestart(context.Background(), comp.ID, RestartReasonDrift)
+	evaluateRestartNow(t, s, comp.ID, RestartReasonDrift)
 	afterSecond, _ := st.GetComponent(comp.ID)
 	if afterSecond.Status.RestartCount != 1 {
 		t.Errorf("after second trigger RestartCount = %d, want still 1 (already scheduled)", afterSecond.Status.RestartCount)
@@ -698,7 +698,7 @@ func TestPerformRestart_SkipsWhenAlreadyRunning(t *testing.T) {
 	comp := mustDeploy(t, s, "web")
 	createCountBefore := rt.callCount("CreateContainer")
 
-	s.performRestart(context.Background(), comp.ID, RestartReasonCrash)
+	performRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 	if rt.callCount("CreateContainer") != createCountBefore {
 		t.Errorf("CreateContainer called again, want no-op since Inspect reports Running")
@@ -721,7 +721,7 @@ func TestPerformRestart_RecreatesWhenDown(t *testing.T) {
 
 	comp := mustDeploy(t, s, "web")
 
-	s.performRestart(context.Background(), comp.ID, RestartReasonCrash)
+	performRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 	got, _ := st.GetComponent(comp.ID)
 	if got.Status.LastRestartAt.IsZero() {
@@ -749,7 +749,7 @@ func TestPerformRestart_NoopWhenDesiredStoppedMeanwhile(t *testing.T) {
 	}
 	createCountBefore := rt.callCount("CreateContainer")
 
-	s.performRestart(context.Background(), comp.ID, RestartReasonCrash)
+	performRestartNow(t, s, comp.ID, RestartReasonCrash)
 
 	if rt.callCount("CreateContainer") != createCountBefore {
 		t.Errorf("CreateContainer called again after Stop changed DesiredState, want no-op")
@@ -778,14 +778,13 @@ func TestARecreateThatKeepsFailingIsGivenUpOn(t *testing.T) {
 		return "", errors.New(`invalid mount config for type "bind": bind source path does not exist`)
 	}
 
-	ctx := context.Background()
 	for i := 1; i <= maxConsecutiveRestarts; i++ {
 		// What the reconcile tick does once the scheduled backoff is over.
 		c, _ := st.GetComponent(comp.ID)
 		c.Status.BackoffUntil = time.Time{}
 		_ = st.SaveComponent(c)
-		s.EvaluateRestart(ctx, comp.ID, RestartReasonDrift)
-		s.performRestart(ctx, comp.ID, RestartReasonDrift)
+		evaluateRestartNow(t, s, comp.ID, RestartReasonDrift)
+		performRestartNow(t, s, comp.ID, RestartReasonDrift)
 
 		got, _ := st.GetComponent(comp.ID)
 		if got.Status.RestartExhausted {

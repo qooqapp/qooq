@@ -118,7 +118,7 @@ func (m *Monitor) runHealthCheck(ctx context.Context, containerID runtime.Contai
 		case outcomeRestart:
 			m.log.Warn("health check failure threshold reached, triggering restart",
 				"component", componentID, "container", containerID)
-			m.svc.EvaluateRestart(m.ctx, componentID, core.RestartReasonHealth)
+			m.svc.EvaluateRestart(m.ctx, componentID, string(containerID), core.RestartReasonHealth)
 			return
 
 		case outcomeUnreachable:

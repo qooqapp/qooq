@@ -1092,6 +1092,18 @@ func (s *Service) HandleEvent(ctx context.Context, ev runtime.Event) {
 	now := time.Now()
 	var evType, msg string
 
+	if (ev.Action == "start" || ev.Action == "oom") &&
+		comp.Status.ContainerID != "" && comp.Status.ContainerID != string(ev.ContainerID) {
+		// About a container the record no longer names (it waited on the
+		// lock while an upsert or restart replaced it). Applying it would
+		// mark the replacement Running before it started, or pin the old
+		// container's OOM on the new one as its LastError.
+		s.log.Info("handle event: ignoring event for a superseded container",
+			"component", cid, "action", ev.Action, "container", ev.ContainerID,
+			"current_container", comp.Status.ContainerID)
+		return
+	}
+
 	switch ev.Action {
 	case "start":
 		comp.Status.Phase = runtime.PhaseRunning

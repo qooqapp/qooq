@@ -202,7 +202,7 @@ func (m *Monitor) dispatch(ev runtime.Event) {
 		if ev.Action == "die" && cid != "" {
 			// HandleEvent above already persisted the exit code; the restart
 			// manager re-reads the component and decides on its own.
-			m.svc.EvaluateRestart(m.ctx, cid, core.RestartReasonCrash)
+			m.svc.EvaluateRestart(m.ctx, cid, string(ev.ContainerID), core.RestartReasonCrash)
 		}
 	default:
 		return

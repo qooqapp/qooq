@@ -27,6 +27,8 @@ type fakeRuntime struct {
 	mu         sync.Mutex
 	statsCalls int
 	execCalls  int
+	// execExit, when set, gives the exit code of the n-th Exec (1-based).
+	execExit func(n int) int
 }
 
 func (f *fakeRuntime) Stats(ctx context.Context, id runtime.ContainerID) (<-chan runtime.StatSample, <-chan error) {
@@ -47,7 +49,11 @@ func (f *fakeRuntime) statsCallCount() int {
 func (f *fakeRuntime) Exec(ctx context.Context, id runtime.ContainerID, cmd []string) (int, error) {
 	f.mu.Lock()
 	f.execCalls++
+	n, exit := f.execCalls, f.execExit
 	f.mu.Unlock()
+	if exit != nil {
+		return exit(n), nil
+	}
 	return 0, nil
 }
 
