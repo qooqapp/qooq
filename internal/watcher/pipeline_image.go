@@ -37,7 +37,7 @@ func (w *Watcher) checkAndMaybeDeployImage(ctx context.Context, t *Target) {
 
 	// Before qooqd is asked to contact the registry at all: the digest
 	// lookup is already a request to it (dialguard.go).
-	if err := checkImageRegistryAllowed(ctx, namespaceOf(t), t.ImageRef); err != nil {
+	if err := checkImageRegistryAllowed(ctx, w.allowedRegistries, namespaceOf(t), t.ImageRef); err != nil {
 		log.Warn("image registry refused", zap.Error(err))
 		w.recordFailure(t, err)
 		return

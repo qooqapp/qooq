@@ -709,6 +709,34 @@ QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # default 1 GiB: tenant namespaces 
   error that names the setting. Your own repositories are not capped.
 - Either set to zero or a negative value: the watcher refuses to start.
 
+### Tenant Image Registries: `tenant.allowed_registries`
+
+```bash
+QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES=docker.io,ghcr.io,quay.io,registry.k8s.io
+```
+
+```yaml
+# or in the watcher's config.yaml
+tenant:
+  allowed_registries: [docker.io, ghcr.io, quay.io, registry.k8s.io]
+```
+
+- **Empty (the default) leaves it off**: tenant images are handled exactly as before.
+- Applies only to tenant namespaces (`<account>--<ns>`); your own namespaces are never affected.
+- When set, every image a tenant pulls must come from a listed registry, or it is refused with
+  `registry "<name>" is not in tenant.allowed_registries`. That covers image targets, deploy-by-image,
+  `services:` images, and a Dockerfile's `FROM` and `COPY --from` (after global `ARG` defaults are substituted).
+- **Why**: the watcher checks the address a registry name resolves to, but the Docker daemon resolves the
+  name again when it pulls, so a name whose DNS answer changes in between can still point the pull inside
+  your network. Registries on the list are ones a tenant cannot control the DNS of; anything else is refused
+  before it is resolved. Listed registries still get the address check.
+- The registry is taken as Docker reads it: `nginx` is `docker.io` (so is `index.docker.io` and
+  `registry-1.docker.io`), `registry.example.com:5000/app` is `registry.example.com:5000`.
+  Matching ignores case; `host:port` must match exactly.
+- Each entry is a bare registry name (`registry.example.com`, `registry.example.com:5000`, `localhost:5000`).
+  An entry with a scheme (`https://`), a path, or an empty item: the watcher refuses to start.
+- The list above is a starting point; add the public registries your tenants' images actually come from.
+
 ## Connecting Multiple Projects: Where the Settings Go
 
 When the web frontend and the api backend live in two repos, each with its own `qooq.yaml`, the settings for "who can reach whom" split into two halves

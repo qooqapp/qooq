@@ -702,6 +702,32 @@ QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # 預設 1 GiB：只對租戶 names
   任一項超過就失敗，錯誤訊息點名這個設定。你自己的 repo 不設上限。
 - 任一個設成 0 或負數：watcher 拒絕啟動。
 
+### 租戶 image registry 白名單：`tenant.allowed_registries`
+
+```bash
+QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES=docker.io,ghcr.io,quay.io,registry.k8s.io
+```
+
+```yaml
+# 或寫在 watcher 的 config.yaml
+tenant:
+  allowed_registries: [docker.io, ghcr.io, quay.io, registry.k8s.io]
+```
+
+- **空值（預設）＝關閉**：租戶 image 的處理方式跟以前完全一樣。
+- 只對租戶 namespace（`<account>--<ns>`）生效；你自己的 namespace 永遠不受影響。
+- 設定後，租戶拉的每個 image 都必須來自清單裡的 registry，否則拒絕並回
+  `registry "<名稱>" is not in tenant.allowed_registries`。涵蓋 image target、以 image 部署的 API、
+  `services:` 的 image，以及 Dockerfile 的 `FROM` 與 `COPY --from`（全域 `ARG` 預設值展開之後的值）。
+- **為什麼**：watcher 會檢查 registry 名稱解析出的位址，但真正拉 image 的 Docker daemon 會自己再解析一次，
+  名稱的 DNS 若在兩次之間被改掉，拉取仍可能被導向內網。清單裡是租戶控制不了 DNS 的 registry；不在清單的
+  在解析之前就拒絕。清單內的 registry 仍照樣做位址檢查。
+- registry 的判定跟 Docker 一致：`nginx` 是 `docker.io`（`index.docker.io`、`registry-1.docker.io` 也算），
+  `registry.example.com:5000/app` 是 `registry.example.com:5000`。比對不分大小寫；`host:port` 必須完全相符。
+- 每一項是單純的 registry 名稱（`registry.example.com`、`registry.example.com:5000`、`localhost:5000`）。
+  含 scheme（`https://`）、含路徑或有空項目：watcher 拒絕啟動。
+- 上面的清單只是起點，依租戶 image 實際來源的公開 registry 增補。
+
 ## 多個專案要互連：設定寫在哪
 
 web 前端與 api 後端分屬兩個 repo、各有各的 `qooq.yaml` 時，「誰連得到誰」的設定分成兩半，

@@ -274,7 +274,7 @@ func TestCheckImageRegistryAllowed(t *testing.T) {
 	for _, ref := range []string{"reg.example.test/app:1", "mixed.example.test/app", "localhost:5000/app",
 		"LOCALHOST/x:1", "Internal/app",
 		"169.254.169.254/app", "[::1]:5000/app"} {
-		err := checkImageRegistryAllowed(ctx, tenantNS, ref)
+		err := checkImageRegistryAllowed(ctx, nil, tenantNS, ref)
 		if err == nil || !errors.Is(err, errBlockedAddress) {
 			t.Errorf("%s: err = %v, want refused", ref, err)
 			continue
@@ -289,20 +289,20 @@ func TestCheckImageRegistryAllowed(t *testing.T) {
 		}
 	}
 	for _, ref := range []string{"nginx:1.27", "library/redis", "public.example.test/app"} {
-		if err := checkImageRegistryAllowed(ctx, tenantNS, ref); err != nil {
+		if err := checkImageRegistryAllowed(ctx, nil, tenantNS, ref); err != nil {
 			t.Errorf("%s: %v", ref, err)
 		}
 	}
 	// A reference Docker would not parse is refused (qooqd could not pull it).
-	if err := checkImageRegistryAllowed(ctx, tenantNS, "[::ffff:127.0.0.1]:5000/app"); err == nil {
+	if err := checkImageRegistryAllowed(ctx, nil, tenantNS, "[::ffff:127.0.0.1]:5000/app"); err == nil {
 		t.Error("an unparseable reference was let through")
 	}
 	// A failed lookup is refused but not counted against the target.
-	if err := checkImageRegistryAllowed(ctx, tenantNS, "unknown.example.test/app"); err == nil || !isNotTheRepository(err) {
+	if err := checkImageRegistryAllowed(ctx, nil, tenantNS, "unknown.example.test/app"); err == nil || !isNotTheRepository(err) {
 		t.Errorf("failed lookup: err = %v, want a not-the-repository refusal", err)
 	}
 	// Offline: a LAN registry is ordinary.
-	if err := checkImageRegistryAllowed(ctx, "default", "reg.example.test/app:1"); err != nil {
+	if err := checkImageRegistryAllowed(ctx, nil, "default", "reg.example.test/app:1"); err != nil {
 		t.Errorf("offline target refused: %v", err)
 	}
 }
@@ -423,7 +423,7 @@ func TestARedirectHopIsStillDialChecked(t *testing.T) {
 // names the DNS server).
 func TestALookupFailureDoesNotEchoTheResolver(t *testing.T) {
 	withResolver(t, failingResolver{})
-	err := checkImageRegistryAllowed(context.Background(), tenantNS, "reg.example.test/app")
+	err := checkImageRegistryAllowed(context.Background(), nil, tenantNS, "reg.example.test/app")
 	if err == nil || !strings.Contains(err.Error(), "cannot resolve reg.example.test") {
 		t.Fatalf("err = %v", err)
 	}
@@ -520,7 +520,7 @@ func TestTenantBaseImageOnAnInternalRegistryFailsTheBuild(t *testing.T) {
 // tenantBuild runs the pipeline for a tenant target whose Dockerfile is
 // dockerfile, against a build node that answers everything, and returns the
 // pipeline's error and what the build node was asked.
-func tenantBuild(t *testing.T, dockerfile string) (error, []string) {
+func tenantBuild(t *testing.T, dockerfile string, setup ...func(*Watcher)) (error, []string) {
 	t.Helper()
 	dir := t.TempDir()
 	repo, err := git.PlainInit(dir, false)
@@ -555,6 +555,9 @@ func tenantBuild(t *testing.T, dockerfile string) (error, []string) {
 	}))
 	t.Cleanup(srv.Close)
 	w := &Watcher{db: newTestDB(t), log: zap.NewNop(), client: client.New(srv.URL)}
+	for _, f := range setup {
+		f(w)
+	}
 	tg := &Target{Name: "web", ComponentName: "web", RepoURL: "file://" + dir,
 		Branch: head.Name().Short(), Dockerfile: "Dockerfile", ManifestPath: "-",
 		DeploySpec: `{"namespace":"` + tenantNS + `"}`}

@@ -205,3 +205,30 @@ func (b *lockedBuffer) String() string {
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
+
+// A malformed tenant.allowed_registries stops the watcher: dropping the bad
+// entry would narrow the list, or turn it off, without anyone noticing.
+func TestAMalformedRegistryAllowlistDoesNotStart(t *testing.T) {
+	for _, v := range []string{"https://ghcr.io", "ghcr.io/org", "docker.io,,ghcr.io"} {
+		exited, out := bootWatcher(t, map[string]string{"QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES": v})
+		if !exited {
+			t.Fatalf("%q: the watcher started:\n%s", v, out)
+		}
+		if !strings.Contains(out, "tenant.allowed_registries") {
+			t.Errorf("%q: the refusal does not name the setting:\n%s", v, out)
+		}
+	}
+}
+
+// The comma-separated env form of a valid list starts.
+func TestARegistryAllowlistStarts(t *testing.T) {
+	exited, out := bootWatcher(t, map[string]string{
+		"QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES": "docker.io,ghcr.io,quay.io,registry.k8s.io",
+	})
+	if exited {
+		t.Fatalf("the watcher did not start:\n%s", out)
+	}
+	if !strings.Contains(out, "ghcr.io") {
+		t.Errorf("the restriction is not logged:\n%s", out)
+	}
+}

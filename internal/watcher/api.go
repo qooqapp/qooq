@@ -639,7 +639,7 @@ func (w *Watcher) handleDeployTarget(c *gin.Context) {
 	// The image's registry is contacted by qooqd on this target's behalf, so
 	// the same refusal as the image poll (dialguard.go). A refused request,
 	// not a deploy that failed: the row is left as it was.
-	if err := checkImageRegistryAllowed(ctx, namespaceOf(t), req.Image); err != nil {
+	if err := checkImageRegistryAllowed(ctx, w.allowedRegistries, namespaceOf(t), req.Image); err != nil {
 		status := http.StatusUnprocessableEntity
 		if isNotTheRepository(err) {
 			status = http.StatusServiceUnavailable

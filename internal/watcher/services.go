@@ -393,7 +393,7 @@ func (w *Watcher) applyServicesTopology(ctx context.Context, t *Target, mf *mani
 			return nil, nil, fmt.Errorf("services.%s: %w", name, err)
 		}
 		// qooqd pulls this image on the tenant's behalf (dialguard.go).
-		if err := checkImageRegistryAllowed(ctx, namespace, svc.image); err != nil {
+		if err := checkImageRegistryAllowed(ctx, w.allowedRegistries, namespace, svc.image); err != nil {
 			return nil, nil, fmt.Errorf("services.%s: %w", name, err)
 		}
 		// Saved before the service is created, not after every service is

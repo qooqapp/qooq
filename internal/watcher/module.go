@@ -289,6 +289,9 @@ type Watcher struct {
 	// limits are the server-wide default and maximum container limits
 	// (limits.go). Zero value: no default, no maximum.
 	limits containerLimits
+	// allowedRegistries is tenant.allowed_registries (registryallow.go): the
+	// only registries a shared-node namespace may pull from. nil = off.
+	allowedRegistries registryAllowlist
 
 	// targetLocks serializes all "act on target X" work between the sweep
 	// goroutine and the M20b /deploy request handler (per target name; names
@@ -433,6 +436,7 @@ func (m *Watcher) InitDefaultConfigs() {
 	viper.SetDefault(configBackupKeep, defaultBackupKeep)
 	viper.SetDefault(configRequestsDefaultArch, "")
 	viper.SetDefault(configLimitsMultiplier, defaultLimitsMultiplier)
+	viper.SetDefault(configTenantAllowedRegistries, "")
 }
 
 func (m *Watcher) OnStart(ctx context.Context) error {
@@ -560,6 +564,15 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 		return fmt.Errorf("watcher: %w", err)
 	}
 	m.limits = limits
+
+	allowed, err := readAllowedRegistries()
+	if err != nil {
+		return fmt.Errorf("watcher: %w", err)
+	}
+	m.allowedRegistries = allowed
+	if allowed != nil {
+		m.log.Info("tenant image registries restricted", zap.Strings("allowed_registries", allowed))
+	}
 	if limits != (containerLimits{}) {
 		m.log.Info("container limits",
 			zap.Float64("default_cpu", limits.defaultCPU), zap.Int64("default_memory_bytes", limits.defaultMem),

@@ -5,6 +5,12 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- Watcher: new setting `tenant.allowed_registries` (`QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES`, comma-separated).
+  When set, a tenant namespace may only pull images from the listed registries: image targets, deploy-by-image,
+  `services:` images and Dockerfile `FROM`/`COPY --from` are refused otherwise, naming the registry. The
+  existing address check cannot stop a registry name whose DNS answer changes between the check and the
+  Docker daemon's own lookup; a fixed list of registries closes that. Empty (the default) changes nothing;
+  non-tenant namespaces are never affected; a malformed entry stops the watcher from starting.
 - Watcher: a build now fails right after the clone (or upload, or stack repo fetch) when the source
   contains a symlink that resolves outside it, naming the link. Such a link could make the build
   write the generated Dockerfile, or read `qooq.yaml` and detection hints, outside the clone. Links

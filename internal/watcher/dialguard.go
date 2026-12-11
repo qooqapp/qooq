@@ -371,11 +371,10 @@ func repoURLFor(t *Target) (string, error) {
 // a first component with ".", ":", an upper-case letter, or "localhost" is a
 // registry). Docker Hub is "". The port, if any, is dropped.
 func imageRegistryHost(ref string) (string, error) {
-	named, err := reference.ParseNormalizedNamed(strings.TrimSpace(ref))
+	domain, err := imageRegistryDomain(ref)
 	if err != nil {
-		return "", fmt.Errorf("image reference %q: %w", ref, err)
+		return "", err
 	}
-	domain := reference.Domain(named)
 	if domain == "docker.io" {
 		return "", nil
 	}
@@ -383,6 +382,17 @@ func imageRegistryHost(ref string) (string, error) {
 		return strings.Trim(host, "[]"), nil
 	}
 	return strings.Trim(domain, "[]"), nil
+}
+
+// imageRegistryDomain is the registry part of an image reference as
+// distribution/reference gives it: host or host:port, "docker.io" for Docker
+// Hub (so "nginx" is docker.io).
+func imageRegistryDomain(ref string) (string, error) {
+	named, err := reference.ParseNormalizedNamed(strings.TrimSpace(ref))
+	if err != nil {
+		return "", fmt.Errorf("image reference %q: %w", ref, err)
+	}
+	return reference.Domain(named), nil
 }
 
 // checkImageRegistryAllowed refuses a tenant's image whose registry is, or
@@ -393,9 +403,20 @@ func imageRegistryHost(ref string) (string, error) {
 // what it does stop is the plain case — a registry name pointing inside the
 // network — which is the one that needs no timing at all. Offline targets are
 // not checked: a local registry on the LAN is ordinary there.
-func checkImageRegistryAllowed(ctx context.Context, namespace, ref string) error {
+//
+// With tenant.allowed_registries set (registryallow.go), a registry not on
+// the list is refused first, before any lookup; that is what closes the
+// rebinding window. One on the list is still address-checked below.
+func checkImageRegistryAllowed(ctx context.Context, allowed registryAllowlist, namespace, ref string) error {
 	if !tenancy.IsTenant(namespace) {
 		return nil
+	}
+	domain, err := imageRegistryDomain(ref)
+	if err != nil {
+		return err
+	}
+	if !allowed.allows(domain) {
+		return fmt.Errorf("registry %q is not in %s", strings.ToLower(domain), configTenantAllowedRegistries)
 	}
 	host, err := imageRegistryHost(ref)
 	if err != nil {

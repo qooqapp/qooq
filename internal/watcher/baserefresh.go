@@ -110,7 +110,7 @@ func (w *Watcher) refreshBaseImages(ctx context.Context, namespace, path string)
 				return fmt.Errorf("%q: the image this names depends on an ARG qooq cannot resolve before the build "+
 					"(use a literal image, or a global ARG with a default before the first FROM, referenced as $NAME or ${NAME})", r.line)
 			}
-			if err := checkImageRegistryAllowed(ctx, namespace, r.ref); err != nil {
+			if err := checkImageRegistryAllowed(ctx, w.allowedRegistries, namespace, r.ref); err != nil {
 				if r.line != name && strings.Contains(r.line, "$") {
 					return fmt.Errorf("%s (from %q): %w", name, r.line, err)
 				}
