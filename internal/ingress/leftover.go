@@ -26,7 +26,7 @@ func StopLeftover(ctx context.Context, svc *core.Service, log *slog.Logger) {
 		return
 	}
 	for _, c := range comps {
-		if c.Spec.Name != ComponentName || c.Spec.Namespace != "default" ||
+		if !isProxy(c) ||
 			c.Status.DesiredState != core.DesiredRunning || c.Status.ContainerID == "" {
 			continue
 		}

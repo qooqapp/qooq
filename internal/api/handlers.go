@@ -694,7 +694,7 @@ func (h *handlers) endpoints(c *core.Component, ports []client.PortSpec, all []*
 		}
 	}
 	direct := endpointsFor(adv, reachable)
-	if h.ingress == nil || c.Spec.Name == ingress.ComponentName || len(c.Spec.Ports) == 0 ||
+	if h.ingress == nil || core.IsIngressProxy(c.Spec) || len(c.Spec.Ports) == 0 ||
 		(c.Spec.Ingress != nil && c.Spec.Ingress.Off) {
 		return direct
 	}

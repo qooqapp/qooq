@@ -32,6 +32,19 @@ var ErrInvalidName = errors.New("namespace and name must be lowercase DNS labels
 // dnsLabel is the character set a name must satisfy to work as a DNS alias.
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// IngressProxyName is the name of the ingress proxy's own component, which
+// qooqd deploys in the default namespace. It is defined here rather than in
+// internal/ingress so that naming validation can reserve it.
+const IngressProxyName = "qooq-ingress"
+
+// IsIngressProxy reports whether spec is the ingress proxy. The proxy is
+// joined to every routed component's network, so it is identified by
+// (default namespace, name), never by name alone: a component of the same
+// name in another namespace is an ordinary app.
+func IsIngressProxy(spec ComponentSpec) bool {
+	return spec.Name == IngressProxyName && client.NormalizeNamespace(spec.Namespace) == client.DefaultNamespace
+}
+
 // validateNaming checks a spec's namespace/name pair.
 //
 // The charset rule applies to every component, including those in the default
@@ -49,6 +62,11 @@ func validateNaming(spec ComponentSpec) error {
 	}
 	if !dnsLabel.MatchString(spec.Name) {
 		return fmt.Errorf("%w (name %q)", ErrInvalidName, spec.Name)
+	}
+	// The proxy's name is reserved outside the default namespace: a look-alike
+	// there would read as the proxy to anything that ever matched by name.
+	if spec.Name == IngressProxyName && spec.Namespace != client.DefaultNamespace {
+		return fmt.Errorf("%w (name %q is reserved for the ingress proxy)", ErrInvalidName, spec.Name)
 	}
 	return nil
 }

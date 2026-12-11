@@ -186,7 +186,7 @@ func (a Assignment) Hosts(id string) []string { return a.hosts[id] }
 // does not, nor does a removed component, one with the ingress turned off, or
 // one with no port to forward to.
 func claimsHostnames(c *core.Component) bool {
-	return c.Spec.Name != ComponentName &&
+	return !isProxy(c) &&
 		c.Status.Phase != runtime.PhaseRemoved &&
 		!(c.Spec.Ingress != nil && c.Spec.Ingress.Off) &&
 		len(c.Spec.Ports) > 0

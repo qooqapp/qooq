@@ -1085,7 +1085,9 @@ components:
             and returned like any other namespace — but it is the one
             namespace that does not qualify the container name or the
             generated hostname, so filling in the default renames nothing.
-            Namespace and name must both be lowercase DNS labels.
+            Namespace and name must both be lowercase DNS labels. The name
+            "qooq-ingress" is reserved for the ingress proxy and is refused
+            (400) in any namespace other than "default".
         name:
           type: string
         image:

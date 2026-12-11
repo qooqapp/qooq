@@ -20,8 +20,10 @@ const (
 	// ComponentName is the proxy's own component name. It is deployed through
 	// the ordinary component path, so it appears in `component ls` and is
 	// restarted and reconciled like anything else — and it is excluded from
-	// routing, since a proxy that proxied to itself would be a loop.
-	ComponentName = "qooq-ingress"
+	// routing, since a proxy that proxied to itself would be a loop. It is
+	// recognised by (default namespace, name) through isProxy, never by the
+	// name alone.
+	ComponentName = core.IngressProxyName
 
 	// Network is the shared network the proxy and every routed component join.
 	// Components keep their own private network as well; this is an additional
@@ -364,14 +366,9 @@ func (m *Manager) sync(ctx context.Context) error {
 		return err
 	}
 
-	var proxyContainerID runtime.ContainerID
+	proxyContainerID := proxyContainer(comps)
 	for _, c := range comps {
-		if c.Spec.Name == ComponentName {
-			proxyContainerID = runtime.ContainerID(c.Status.ContainerID)
-		}
-	}
-	for _, c := range comps {
-		if c.Spec.Name != ComponentName {
+		if !isProxy(c) {
 			m.leaveShared(ctx, c)
 		}
 	}
@@ -396,6 +393,20 @@ func (m *Manager) sync(ctx context.Context) error {
 	m.lastHash, m.lastProxy = hash, proxyContainerID
 	m.log.Info("ingress: routes updated", "routes", len(routes))
 	return nil
+}
+
+// isProxy reports whether c is the ingress proxy: the one in the default
+// namespace, not any component that happens to share its name.
+func isProxy(c *core.Component) bool { return core.IsIngressProxy(c.Spec) }
+
+// proxyContainer is the proxy's container among comps, or "" when it has none.
+func proxyContainer(comps []*core.Component) runtime.ContainerID {
+	for _, c := range comps {
+		if isProxy(c) {
+			return runtime.ContainerID(c.Status.ContainerID)
+		}
+	}
+	return ""
 }
 
 // ensureAttached makes a component reachable from the proxy, once per pair of
@@ -509,7 +520,7 @@ func (m *Manager) routeFor(c *core.Component) (route, bool) {
 // and choosing between them properly needs the ingress: block that v1 does not
 // have. The proxy itself is skipped.
 func (m *Manager) routeWith(c *core.Component, hosts []string) (route, bool) {
-	if c.Spec.Name == ComponentName {
+	if isProxy(c) {
 		return route{}, false
 	}
 	if c.Status.Phase != runtime.PhaseRunning {
