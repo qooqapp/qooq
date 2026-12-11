@@ -81,7 +81,8 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   answers 423 to its own leftover claim, or holds its stack projects, until the lease runs out.
 - qooqd API docs: `openapi.yaml` was invalid YAML (an unquoted description), so `/docs` could not
   load it.
-- Deps: `go.opentelemetry.io/otel` bumped to v1.47.0 (GO-2026-6974).
+- Deps: `go.opentelemetry.io/otel` bumped to v1.47.0 (GO-2026-6974); `golang.org/x/net` to v0.64.0
+  and the Go toolchain to 1.26.12 (GO-2026-7052, -7051, -7049, -7039, -7037).
 
 ## v0.7.11 — 2026-12-10
 
