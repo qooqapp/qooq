@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
@@ -56,6 +55,9 @@ func instanceIDPath() (string, error) {
 //
 // shared reports that another live process holds the file: the returned id
 // is then a fresh one that is not persisted.
+// errInstanceFileBusy reports that another live process holds the instance file.
+var errInstanceFileBusy = errors.New("instance file is held by another process")
+
 func loadInstanceID(path string) (id string, lock *os.File, shared bool, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", nil, false, err
@@ -64,9 +66,9 @@ func loadInstanceID(path string) (id string, lock *os.File, shared bool, err err
 	if err != nil {
 		return "", nil, false, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockInstanceFile(f); err != nil {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if errors.Is(err, errInstanceFileBusy) {
 			return newInstanceID(), nil, true, nil
 		}
 		return "", nil, false, err
