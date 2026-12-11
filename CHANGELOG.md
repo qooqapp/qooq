@@ -3,7 +3,7 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
-## Unreleased
+## v0.8.0 — 2026-12-11
 
 - Watcher: new setting `tenant.allowed_registries` (`QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES`, comma-separated).
   When set, a shared-node namespace (`<account>--<ns>`, the form used on nodes shared by several accounts) may only pull images from the listed registries: image targets, deploy-by-image,
