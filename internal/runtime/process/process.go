@@ -120,6 +120,20 @@ const logRotateTicks = 15
 // fresh process's stdout/stderr log is (re-)opened in append mode, so a
 // restarted component doesn't keep appending onto an already-huge log left
 // by a long-lived predecessor run.
+// openLog opens a process's stdout/stderr log for appending, readable by its
+// owner only.
+func openLog(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 func rotateLogIfLarge(path string) {
 	info, err := os.Stat(path)
 	if err != nil || info.Size() <= maxLogBytes {
@@ -628,12 +642,16 @@ func (a *Adapter) StartContainer(ctx context.Context, id runtime.ContainerID) er
 	rotateLogIfLarge(stdoutPath)
 	rotateLogIfLarge(stderrPath)
 
-	outFile, err := os.OpenFile(stdoutPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	// 0600: an app's output carries whatever it prints (connection strings,
+	// tokens in a stack trace), and only the user running qooqd and the
+	// process — the same user — needs to read it. The mode on OpenFile only
+	// applies to a new file, so one left by an older qooqd is tightened too.
+	outFile, err := openLog(stdoutPath)
 	if err != nil {
 		inst.mu.Unlock()
 		return fmt.Errorf("process runtime: open stdout log: %w", err)
 	}
-	errFile, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	errFile, err := openLog(stderrPath)
 	if err != nil {
 		outFile.Close()
 		inst.mu.Unlock()
