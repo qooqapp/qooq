@@ -972,6 +972,9 @@ func (s *Service) Start(ctx context.Context, id string) (*Component, error) {
 	comp.Status.RestartCount = 0
 	comp.Status.BackoffUntil = time.Time{}
 	comp.Status.RestartExhausted = false
+	// Ready means the probe passed for this run of the process; a restarted
+	// database is not ready again until its probe says so.
+	comp.Status.HealthyAt = time.Time{}
 	comp.UpdatedAt = time.Now()
 	if err := s.store.SaveComponent(comp); err != nil {
 		return nil, err
@@ -998,6 +1001,9 @@ func (s *Service) Stop(ctx context.Context, id string) (*Component, error) {
 	comp.Status.Phase = runtime.PhaseExited
 	comp.Status.DesiredState = DesiredStopped
 	comp.Status.FinishedAt = time.Now()
+	// A stopped container is not ready; left set, the next Start would be
+	// treated as ready before its probe ever ran.
+	comp.Status.HealthyAt = time.Time{}
 	comp.UpdatedAt = time.Now()
 	if err := s.store.SaveComponent(comp); err != nil {
 		return nil, err
