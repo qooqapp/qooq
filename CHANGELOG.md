@@ -30,6 +30,51 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   registry name resolves to such an address. Offline (non-tenant) targets are unchanged.
 - Deploy skill: `wait-and-verify.sh` sends the token `qooq up` keeps in `$QOOQ_HOME/token` when
   `QOOQ_TOKEN` / `QOOQ_WATCHER_TOKEN` are unset and the address is loopback, like the CLI.
+- Watcher, tenant namespaces: always treated as untrusted, whatever `untrusted_repos` says
+  (`build.command` refused, mounts narrowed to repo-only, `${env.*}` and the `QOOQ_SECRET_` fallback
+  off, `file://` repos refused). This is a behaviour change for tenants. It also fixes
+  `untrusted_repos` narrowing mounts in name only: host paths were still allowed.
+- Watcher, tenant namespaces: a `FROM` built from ARGs (`ARG BASE=...` then `FROM $BASE`) is
+  resolved from the global ARG defaults and checked like any other image; a reference that cannot be
+  resolved before the build, or a `COPY --from` containing `$`, fails the build.
+- Watcher: credentials embedded in an http(s) `repo_url` are moved to an encrypted
+  `auth_type: basic` credential when a target or stack is created (400 if `auth_credential` is also
+  given), and API responses mask userinfo in `repo_url`. Existing rows are masked, not migrated.
+- Watcher: git clone and ls-remote time out after `git.clone_timeout` (default 10m), and a tenant's
+  clone stops after downloading `git.max_clone_bytes` (default 1 GiB).
+- Watcher: `run.env_file` refuses anything that is not a regular file (a FIFO no longer blocks the
+  pipeline) and caps what it reads.
+- qooqd and the watcher reject JSON request bodies over 4 MiB with 413 (image load/build and source
+  upload streams are unaffected). `PUT /v1/targets/{name}/manifest` returns 413 above 1 MiB instead
+  of silently truncating.
+- Ingress: the proxy is recognised by (default namespace, name), and the name `qooq-ingress` is
+  refused in any other namespace, so a tenant component can no longer be taken for the proxy and
+  joined to every routed network. The per-container attach/leave bookkeeping now forgets containers
+  that are gone instead of growing for the life of qooqd.
+- A health or crash restart meant for a replaced container no longer restarts the new one (which
+  made the watcher roll back the new version). Start and event handling check the container ID the
+  same way.
+- A docker pull that fails part-way is reported as a failure; an image target no longer records
+  the new digest as deployed when it was not pulled.
+- Containers started while the docker events stream was down are monitored once it reconnects.
+- HTTP health probes no longer follow redirects, so a 3xx counts as healthy as documented (apps that
+  force HTTPS no longer stay unready).
+- Start and Stop clear a component's readiness, so a restarted database is not treated as ready
+  before its probe passes again.
+- The restart manager's Inspect under the per-component lock gives up after 30s instead of hanging
+  the events loop and reconcile with a stuck docker.
+- Process runtime: `meta.json` (which holds the spec's env) and the stdout/stderr logs are written
+  owner-only (0600).
+- Stack: a pass that built nothing (a failed revision waiting out its retry backoff), a commit
+  waiting for input, and failures qooqd or the disk caused no longer count toward pausing the
+  stack. Restarting the watcher no longer rebuilds every `path:` project: the stack's credential is
+  compared by value, not by ciphertext.
+- Watcher: deploy, upload and stack deploys take the cross-process claim too, so two watchers
+  sharing a database no longer deploy the same target at once; a request for a target another
+  watcher holds gets 423.
+- qooqd API docs: `openapi.yaml` was invalid YAML (an unquoted description), so `/docs` could not
+  load it.
+- Deps: `go.opentelemetry.io/otel` bumped to v1.47.0 (GO-2026-6974).
 
 ## v0.7.11 — 2026-12-10
 
