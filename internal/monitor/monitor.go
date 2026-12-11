@@ -56,7 +56,18 @@ func New(rt runtime.Runtime, svc *core.Service, log *slog.Logger) *Monitor {
 		log:          log,
 		streams:      make(map[runtime.ContainerID]*streamHandle),
 		healthChecks: make(map[runtime.ContainerID]*healthHandle),
-		httpClient:   &http.Client{},
+		httpClient:   newProbeClient(),
+	}
+}
+
+// newProbeClient is the http health probe's client. It does not follow
+// redirects: a 3xx is the app answering, and counts as healthy (probeHTTP).
+// Following it would judge the app by wherever it points — an https URL on
+// the public domain, a login page on another host — which the probe cannot
+// reach from here, and a healthy app would be restarted over it.
+func newProbeClient() *http.Client {
+	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
