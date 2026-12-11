@@ -2,7 +2,9 @@ package watcher
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -22,10 +24,20 @@ const maxEnvFileBytes = 1 << 20 // 1 MiB
 // interpolation. An env file is data, and a value that reads as ${...} in the
 // file is meant to reach the app as those literal characters. Interpolation is
 // something the manifest opts into, per value.
+//
+// The path has already been confined by resolveEnvFilePath (resolveWithin
+// for repo and volume files, the mounts policy for host paths); this only
+// reads regular files, as pkg/manifest's readRepoFile does. A committed
+// FIFO or a device node would otherwise block the pipeline on open, or
+// stream forever past the size check.
 func parseEnvFile(path string) (map[string]string, error) {
+	// Stat before opening: opening a fifo blocks.
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
 	if info.Size() > maxEnvFileBytes {
 		return nil, fmt.Errorf("%s is %d bytes, over the %d byte limit", path, info.Size(), maxEnvFileBytes)
@@ -36,9 +48,19 @@ func parseEnvFile(path string) (map[string]string, error) {
 		return nil, err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path) // swapped after the first stat
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxEnvFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxEnvFileBytes {
+		return nil, fmt.Errorf("%s is over the %d byte limit", path, maxEnvFileBytes)
+	}
 
 	out := make(map[string]string)
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	lineNo := 0
 	for scanner.Scan() {
 		lineNo++
