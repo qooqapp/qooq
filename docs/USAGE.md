@@ -689,6 +689,10 @@ The principle in one sentence: **provide a URL that "the watcher process can see
 | HTTPS | `https://github.com/you/private.git` | `--auth-token @~/.qooq/token` |
 | SSH | `git@github.com:you/private.git` | `--auth-ssh-key ~/.ssh/id_ed25519` (for the host key see the FAQ) |
 
+Credentials written into an HTTPS URL (`https://user:token@host/...`) are not stored in the URL: the watcher
+moves them to an encrypted credential (`auth_type` `basic`) and keeps the URL without them; the API always shows
+a URL's credentials as `***`. Giving them in the URL **and** with `--auth-token`/`--auth-ssh-key` is refused.
+
 > [!WARNING]
 > Two common pitfalls:
 > - **When the watcher runs in a container, host paths do not exist inside the container.** For the compose e2e use

@@ -49,6 +49,13 @@ func (w *Watcher) handleCreateStack(c *gin.Context) {
 		respondErr(c, http.StatusBadRequest, err)
 		return
 	}
+	// As for a target (repocreds.go); path: projects inherit the stack's auth.
+	repoURL, authType, authCred, err := moveRepoURLCredentials(req.RepoURL, req.AuthType, req.AuthCredential)
+	if err != nil {
+		respondErr(c, http.StatusBadRequest, err)
+		return
+	}
+	req.RepoURL, req.AuthType, req.AuthCredential = repoURL, authType, authCred
 	if !validTargetPath(req.ManifestPath) {
 		respondErr(c, http.StatusBadRequest, fmt.Errorf("manifest_path: %w", errUnsafeTargetPath))
 		return
@@ -158,7 +165,7 @@ func (w *Watcher) stackProjects(stack *Stack) ([]StackProjectResponse, error) {
 		}
 		entry := StackProjectResponse{
 			Name:       name,
-			Source:     targets[name].RepoURL,
+			Source:     redactRepoURL(targets[name].RepoURL),
 			TargetName: targets[name].Name,
 			Orphaned:   true,
 		}
@@ -183,9 +190,9 @@ func fillProjectStatus(entry *StackProjectResponse, t *Target) {
 
 func projectSourceDescription(stack *Stack, project stackProject) string {
 	if project.source() == projectSourceRepo {
-		return project.Repo
+		return redactRepoURL(project.Repo)
 	}
-	return fmt.Sprintf("%s (%s)", stack.RepoURL, project.Path)
+	return fmt.Sprintf("%s (%s)", redactRepoURL(stack.RepoURL), project.Path)
 }
 
 func describeAfter(project stackProject) []string {

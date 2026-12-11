@@ -120,6 +120,14 @@ func authMethodFor(t *Target, ga gitAuth) (transport.AuthMethod, error) {
 		// over HTTPS; GitLab (and most other hosts) accept any non-empty
 		// username alongside the token as the password.
 		return &githttp.BasicAuth{Username: "git", Password: t.AuthCredential}, nil
+	case AuthTypeBasic:
+		if t.AuthCredential == "" {
+			return nil, errors.New("auth_type=basic but auth_credential is empty")
+		}
+		// The same user and password go-git took from a URL's userinfo,
+		// which is where this credential usually came from (repocreds.go).
+		user, pass := basicCredential(t.AuthCredential)
+		return &githttp.BasicAuth{Username: user, Password: pass}, nil
 	case AuthTypeSSHKey:
 		if t.AuthCredential == "" {
 			return nil, errors.New("auth_type=ssh-key but auth_credential (PEM) is empty")

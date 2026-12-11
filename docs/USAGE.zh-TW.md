@@ -689,6 +689,10 @@ qooq share my-app --for 30m  # 或指定時間
 | HTTPS | `https://github.com/you/private.git` | `--auth-token @~/.qooq/token` |
 | SSH | `git@github.com:you/private.git` | `--auth-ssh-key ~/.ssh/id_ed25519`（host key 見「常見問題」） |
 
+寫在 HTTPS URL 裡的帳密（`https://user:token@host/...`）不會留在 URL 裡：watcher 會把它搬成加密的憑證
+（`auth_type` `basic`），URL 只存不含帳密的那份；API 一律把 URL 裡的帳密顯示成 `***`。
+URL 帶了帳密**又**給 `--auth-token`／`--auth-ssh-key` 會被拒絕。
+
 > [!WARNING]
 > 兩個常見坑：
 > - **watcher 跑在 container 裡時，host 路徑在容器內不存在**。compose e2e 要用

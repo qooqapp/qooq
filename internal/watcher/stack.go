@@ -230,7 +230,7 @@ func projectTargets(db *gorm.DB, stack string) (map[string]*Target, error) {
 func (stack *Stack) toResponse() StackResponse {
 	resp := StackResponse{
 		Name:                stack.Name,
-		RepoURL:             stack.RepoURL,
+		RepoURL:             redactRepoURL(stack.RepoURL),
 		Branch:              stack.Branch,
 		AuthType:            stack.AuthType,
 		ManifestPath:        stack.ManifestPath,

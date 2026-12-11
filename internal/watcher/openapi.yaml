@@ -217,7 +217,12 @@ components:
           type: string
           description: >
             Git remote URL (https:// or scp-style ssh). Required in "source"
-            mode; must be omitted in "image" mode.
+            mode; must be omitted in "image" mode. Credentials written into an
+            http(s) URL (https://user:token@host/...) are not stored in it:
+            they move to auth_type "basic" (encrypted like auth_credential)
+            and the URL is stored without them. Giving them together with
+            auth_credential, or with an auth_type other than none/basic, is a
+            400. Responses always mask a URL's userinfo as "***".
         branch:
           type: string
           description: >
@@ -225,12 +230,13 @@ components:
             only.
         auth_type:
           type: string
-          enum: [none, token, ssh-key]
+          enum: [none, token, ssh-key, basic]
           description: Defaults to "none" when omitted. "source" mode only.
         auth_credential:
           type: string
           description: >
-            In "source" mode: HTTPS token or PEM-encoded SSH private key,
+            In "source" mode: HTTPS token, PEM-encoded SSH private key, or
+            for "basic" "username:password" (no colon = username only),
             depending on auth_type. In "image" mode: an optional registry
             credential as "username:password" (no colon = username only).
             Encrypted at rest with AES-256-GCM when the watcher has a
@@ -340,7 +346,7 @@ components:
           type: string
         auth_type:
           type: string
-          enum: [none, token, ssh-key]
+          enum: [none, token, ssh-key, basic]
         auth_credential:
           type: string
           description: Always "***" when configured; omitted when not configured. Never plaintext.
@@ -552,13 +558,16 @@ components:
             it is the namespace components land in when they name none.
         repo_url:
           type: string
-          description: The repository holding qooq.stack.yaml.
+          description: >
+            The repository holding qooq.stack.yaml. Credentials written into
+            an http(s) URL move to auth_type "basic", as for
+            CreateTargetRequest.repo_url.
         branch:
           type: string
           default: main
         auth_type:
           type: string
-          enum: [none, token, ssh-key]
+          enum: [none, token, ssh-key, basic]
         auth_credential:
           type: string
           description: >
@@ -589,7 +598,7 @@ components:
         name: {type: string}
         repo_url: {type: string}
         branch: {type: string}
-        auth_type: {type: string, enum: [none, token, ssh-key]}
+        auth_type: {type: string, enum: [none, token, ssh-key, basic]}
         auth_credential:
           type: string
           description: Always "***" when configured; omitted when not. Never plaintext.
@@ -708,7 +717,9 @@ paths:
           description: >
             Validation failure: missing required field, unsafe
             dockerfile/context_subdir/manifest_path, invalid deploy_spec
-            JSON, or poll_interval_seconds below the 10s floor.
+            JSON, poll_interval_seconds below the 10s floor, or credentials
+            in repo_url given together with auth_credential or another
+            auth_type.
           content:
             application/json:
               schema:
@@ -1428,7 +1439,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/StackResponse'
         '400':
-          description: Invalid name (must be a DNS label), missing repo_url, or a bad manifest_path.
+          description: >
+            Invalid name (must be a DNS label), missing repo_url, a bad
+            manifest_path, or credentials in repo_url given together with
+            auth_credential or another auth_type.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}

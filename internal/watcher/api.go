@@ -257,6 +257,14 @@ func (w *Watcher) handleCreateTarget(c *gin.Context) {
 			respondErr(c, http.StatusBadRequest, err)
 			return
 		}
+		// Credentials in the URL are stored encrypted as auth_type=basic,
+		// not in plaintext in repo_url (repocreds.go).
+		repoURL, authType, authCred, err := moveRepoURLCredentials(req.RepoURL, req.AuthType, req.AuthCredential)
+		if err != nil {
+			respondErr(c, http.StatusBadRequest, err)
+			return
+		}
+		req.RepoURL, req.AuthType, req.AuthCredential = repoURL, authType, authCred
 		if req.ImageRef != "" {
 			respondErr(c, http.StatusBadRequest, errors.New("image_ref must not be set when deploy_mode is \"source\""))
 			return

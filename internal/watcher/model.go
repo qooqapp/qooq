@@ -309,6 +309,11 @@ const (
 	AuthTypeToken  = "token"
 	AuthTypeSSHKey = "ssh-key"
 
+	// AuthTypeBasic is HTTP basic auth: auth_credential is "user:password"
+	// (no colon = a user only). It is what credentials written into an https
+	// repo_url become (repocreds.go).
+	AuthTypeBasic = "basic"
+
 	// AuthTypeGitHubApp carries no credential at all: the watcher asks its
 	// external manager for a short-lived one per use (controlauth.go). Only usable
 	// on a watcher that has a external manager, which is a managed deployment;
@@ -338,7 +343,7 @@ func (t *Target) toResponse() TargetResponse {
 		Topology:            t.topologyForResponse(),
 		Name:                t.Name,
 		DeployMode:          t.DeployMode,
-		RepoURL:             t.RepoURL,
+		RepoURL:             redactRepoURL(t.RepoURL),
 		Branch:              t.Branch,
 		AuthType:            t.AuthType,
 		Dockerfile:          t.Dockerfile,
