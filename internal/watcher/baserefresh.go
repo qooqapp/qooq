@@ -76,22 +76,34 @@ func (b *baseRefresher) due(ref string, now time.Time) bool {
 // it is not a stage, so those are checked too — but only checked: they are
 // not added to the refresh list, which stays FROM-only as before. (`RUN
 // --mount=from=` needs BuildKit; the classic builder refuses any RUN flag.)
-// A reference built from ARGs, in FROM or COPY --from, is not listed by
-// dockerfileRefs and so still cannot be checked here.
+// A reference built from ARGs (`ARG BASE=<registry>/x` then `FROM $BASE`) is
+// checked after substituting the global ARGs' defaults; one that cannot be
+// resolved for certain fails a tenant's build, naming the instruction
+// (dockerfileImageRefs). The refresh list itself still skips ARG references.
 func (w *Watcher) refreshBaseImages(ctx context.Context, namespace, path string) error {
-	refs, copyFrom, err := dockerfileRefs(path)
+	refs, _, err := dockerfileRefs(path)
 	if err != nil {
 		return nil // the build reads the same file and reports the real error
 	}
 	if tenancy.IsTenant(namespace) {
-		for _, ref := range refs {
-			if err := checkImageRegistryAllowed(ctx, namespace, ref); err != nil {
-				return fmt.Errorf("FROM %s: %w", ref, err)
-			}
+		all, err := dockerfileImageRefs(path)
+		if err != nil {
+			return nil // as above
 		}
-		for _, ref := range copyFrom {
-			if err := checkImageRegistryAllowed(ctx, namespace, ref); err != nil {
-				return fmt.Errorf("COPY --from=%s: %w", ref, err)
+		for _, r := range all {
+			name := r.instr + " " + r.ref
+			if r.instr != "FROM" {
+				name = r.instr + "=" + r.ref
+			}
+			if !r.resolved {
+				return fmt.Errorf("%q: the image this names depends on an ARG qooq cannot resolve before the build "+
+					"(use a literal image, or a global ARG with a default before the first FROM, referenced as $NAME or ${NAME})", r.line)
+			}
+			if err := checkImageRegistryAllowed(ctx, namespace, r.ref); err != nil {
+				if r.line != name && strings.Contains(r.line, "$") {
+					return fmt.Errorf("%s (from %q): %w", name, r.line, err)
+				}
+				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
 	}
@@ -182,6 +194,181 @@ func dockerfileRefs(path string) (refs, copyFrom []string, err error) {
 		refs = append(refs, ref)
 	}
 	return refs, copyFrom, nil
+}
+
+// dockerfileRef is one image reference a FROM or `COPY --from=` names.
+type dockerfileRef struct {
+	instr string // "FROM" or "COPY --from"
+	// ref is the reference with the global ARGs' defaults substituted;
+	// resolved is false when that could not be done for certain.
+	ref      string
+	resolved bool
+	line     string // the whole instruction, for the error message
+}
+
+// dockerfileImageRefs lists every image reference a Dockerfile's FROM and
+// `COPY --from=` instructions name, including those built from ARGs, for the
+// tenant registry check. Stages, stage indexes and scratch are left out.
+//
+// A FROM may use the ARGs declared before the first FROM; the builder
+// substitutes their defaults unless a build-arg overrides them. The watcher
+// sends no build-args (pkg/client's BuildImage takes none), so the defaults
+// are what the builder uses. An ARG with no default, a name no global ARG
+// declares, or any form other than $X and ${X} leaves the reference
+// unresolved. Whether the classic builder expands ARGs in `COPY --from=`, and
+// from which scope (global or the stage's own ARGs), is not something this
+// code can rely on, so any $ there leaves it unresolved too.
+func dockerfileImageRefs(path string) ([]dockerfileRef, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	lines, err := dockerfileLogicalLines(f)
+	if err != nil {
+		return nil, err
+	}
+	globalArgs := map[string]*string{} // nil: declared without a usable default
+	sawFrom := false
+	stages := map[string]bool{}
+	var out []dockerfileRef
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		switch {
+		case strings.EqualFold(fields[0], "ARG") && !sawFrom:
+			for _, decl := range fields[1:] {
+				name, val, hasDefault := strings.Cut(decl, "=")
+				if !hasDefault {
+					if _, ok := globalArgs[name]; !ok {
+						globalArgs[name] = nil
+					}
+					continue
+				}
+				if exp, ok := expandGlobalArgs(unquoteArg(val), globalArgs); ok {
+					globalArgs[name] = &exp
+				} else {
+					globalArgs[name] = nil
+				}
+			}
+		case strings.EqualFold(fields[0], "COPY") && len(fields) >= 2:
+			for _, fl := range fields[1:] {
+				if !strings.HasPrefix(fl, "--") {
+					break
+				}
+				if len(fl) < 7 || !strings.EqualFold(fl[:7], "--from=") {
+					continue
+				}
+				ref := fl[7:]
+				if _, nerr := strconv.Atoi(ref); nerr == nil {
+					continue // stage index
+				}
+				if ref == "" || stages[strings.ToLower(ref)] {
+					continue
+				}
+				out = append(out, dockerfileRef{instr: "COPY --from", ref: ref,
+					resolved: !strings.Contains(ref, "$"), line: line})
+			}
+		case strings.EqualFold(fields[0], "FROM") && len(fields) >= 2:
+			sawFrom = true
+			args := fields[1:]
+			for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+				args = args[1:]
+			}
+			if len(args) == 0 {
+				continue
+			}
+			ref, resolved := expandGlobalArgs(args[0], globalArgs)
+			if !resolved {
+				ref = args[0]
+			}
+			earlierStage := stages[strings.ToLower(args[0])] || (resolved && stages[strings.ToLower(ref)])
+			if len(args) >= 3 && strings.EqualFold(args[1], "AS") {
+				stages[strings.ToLower(args[2])] = true
+			}
+			if earlierStage || (resolved && strings.EqualFold(ref, "scratch")) {
+				continue
+			}
+			out = append(out, dockerfileRef{instr: "FROM", ref: ref, resolved: resolved, line: line})
+		}
+	}
+	return out, nil
+}
+
+// unquoteArg strips one pair of matching quotes from an ARG default.
+func unquoteArg(v string) string {
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		return v[1 : len(v)-1]
+	}
+	return v
+}
+
+// expandGlobalArgs substitutes $NAME and ${NAME} from args. It reports false
+// when a name is undeclared or has no default, or when the string uses any
+// other form ($ followed by anything else, ${X:-y}, a backslash escape):
+// those are where the builder could resolve something other than what this
+// code would guess.
+func expandGlobalArgs(s string, args map[string]*string) (string, bool) {
+	if !strings.Contains(s, "$") {
+		return s, true
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case '\\':
+			return "", false
+		case '$':
+		default:
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		i++
+		var name string
+		if i < len(s) && s[i] == '{' {
+			end := strings.IndexByte(s[i:], '}')
+			if end < 0 {
+				return "", false
+			}
+			name = s[i+1 : i+end]
+			i += end + 1
+		} else {
+			j := i
+			for j < len(s) && isArgNameByte(s[j], j > i) {
+				j++
+			}
+			name = s[i:j]
+			i = j
+		}
+		if !validArgName(name) {
+			return "", false
+		}
+		v, ok := args[name]
+		if !ok || v == nil {
+			return "", false
+		}
+		b.WriteString(*v)
+	}
+	return b.String(), true
+}
+
+func isArgNameByte(c byte, notFirst bool) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (notFirst && c >= '0' && c <= '9')
+}
+
+func validArgName(n string) bool {
+	if n == "" {
+		return false
+	}
+	for i := 0; i < len(n); i++ {
+		if !isArgNameByte(n[i], i > 0) {
+			return false
+		}
+	}
+	return true
 }
 
 // directiveRe is a Dockerfile parser directive (`# escape=“), as the
