@@ -226,7 +226,7 @@ func TestBlockedIP(t *testing.T) {
 		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1",
 		"64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1", "2002:7f00:1::1", "2002:a9fe:a9fe::1",
 		"::7f00:1", "::808:808", "fec0::1", "198.18.0.1", "198.19.255.255", "240.0.0.1",
-		"255.255.255.255", "192.0.0.8"}
+		"255.255.255.255", "192.0.0.8", "2001:0:4136:e378:8000:63bf:3fff:fdd2"}
 	for _, s := range blocked {
 		if !blockedIP(netip.MustParseAddr(s)) {
 			t.Errorf("%s is not blocked", s)
@@ -514,5 +514,115 @@ func TestTenantBaseImageOnAnInternalRegistryFailsTheBuild(t *testing.T) {
 		if h == "POST /v1/images/pull" || h == "POST /v1/images/build" {
 			t.Errorf("the build node was asked to %s", h)
 		}
+	}
+}
+
+// tenantBuild runs the pipeline for a tenant target whose Dockerfile is
+// dockerfile, against a build node that answers everything, and returns the
+// pipeline's error and what the build node was asked.
+func tenantBuild(t *testing.T, dockerfile string) (error, []string) {
+	t.Helper()
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wt, _ := repo.Worktree()
+	if _, err := wt.Add("Dockerfile"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wt.Commit("init", &git.CommitOptions{Author: &object.Signature{Name: "t", Email: "t@x", When: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	head, _ := repo.Head()
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/images/build" {
+			// Stop here: reaching the build is the point.
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"stop"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	w := &Watcher{db: newTestDB(t), log: zap.NewNop(), client: client.New(srv.URL)}
+	tg := &Target{Name: "web", ComponentName: "web", RepoURL: "file://" + dir,
+		Branch: head.Name().Short(), Dockerfile: "Dockerfile", ManifestPath: "-",
+		DeploySpec: `{"namespace":"` + tenantNS + `"}`}
+	if err := w.db.Create(tg).Error; err != nil {
+		t.Fatal(err)
+	}
+	err = w.runPipeline(t.Context(), tg)
+	mu.Lock()
+	defer mu.Unlock()
+	return err, append([]string(nil), hits...)
+}
+
+// The classic builder pulls the image a COPY --from names when it is not a
+// stage: checked like a FROM.
+func TestTenantCopyFromAnInternalRegistryFailsTheBuild(t *testing.T) {
+	withResolver(t, mapResolver{"reg.example.test": {netip.MustParseAddr("10.0.0.5")}})
+	err, hits := tenantBuild(t, "FROM alpine:3.20\nCOPY --from=reg.example.test:5000/x /a /b\n")
+	if err == nil || !errors.Is(err, errBlockedAddress) {
+		t.Fatalf("pipeline err = %v, want the registry refusal", err)
+	}
+	for _, h := range hits {
+		if h == "POST /v1/images/build" {
+			t.Errorf("the build node was asked to build")
+		}
+	}
+}
+
+// A stage name (any case) or a stage index is not an image: not refused, not
+// even looked up, and the build goes ahead.
+func TestTenantCopyFromAStageIsNotChecked(t *testing.T) {
+	withResolver(t, lookupForbidden{t})
+	// lookupForbidden fails the test on any DNS lookup. (A stage name has no
+	// "/", so even mistaken for an image it would parse as Docker Hub; the
+	// exclusion itself is pinned by TestCopyFromIsNotAddedToTheRefreshList.)
+	err, hits := tenantBuild(t, "FROM alpine:3.20 AS Build.Stage\nRUN true\n"+
+		"FROM alpine:3.20\nCOPY --from=build.stage /a /b\nCOPY --from=0 /c /d\n")
+	if errors.Is(err, errBlockedAddress) {
+		t.Fatalf("a stage reference was refused: %v", err)
+	}
+	built := false
+	for _, h := range hits {
+		built = built || h == "POST /v1/images/build"
+	}
+	if !built {
+		t.Errorf("the build never started (err %v, hits %v)", err, hits)
+	}
+}
+
+type lookupForbidden struct{ t *testing.T }
+
+func (l lookupForbidden) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	l.t.Errorf("looked up %q", host)
+	return nil, errors.New("forbidden")
+}
+
+// The refresh list is FROM-only, as before: COPY --from images are checked
+// for tenants but never pulled by the refresher.
+func TestCopyFromIsNotAddedToTheRefreshList(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "Dockerfile")
+	if err := os.WriteFile(p, []byte("FROM alpine AS b\nFROM nginx\nCOPY --from=reg.example.test/x /a /b\nCOPY --from=B /c /d\nCOPY --from=1 /e /f\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bases, err := dockerfileBases(p)
+	if err != nil || strings.Join(bases, ",") != "alpine,nginx" {
+		t.Errorf("bases = %v, %v", bases, err)
+	}
+	_, copyFrom, _ := dockerfileRefs(p)
+	if strings.Join(copyFrom, ",") != "reg.example.test/x" {
+		t.Errorf("copy --from refs = %v", copyFrom)
 	}
 }

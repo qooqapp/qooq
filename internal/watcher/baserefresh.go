@@ -5,11 +5,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"go.uber.org/zap"
+
+	"github.com/qooqapp/qooq/pkg/tenancy"
 )
 
 // Base images are pulled once and then built from cache forever: the docker
@@ -65,16 +68,29 @@ func (b *baseRefresher) due(ref string, now time.Time) bool {
 // skipping the refresh: the build would pull a missing base itself, so a
 // skipped refresh would not keep the node from contacting the registry. A
 // refusal counts as the repository's failure; a lookup that failed does not
-// (checkImageRegistryAllowed marks it). A FROM built from ARGs is not listed
-// by dockerfileBases and so cannot be checked here.
+// (checkImageRegistryAllowed marks it).
+//
+// The classic builder also pulls the image a `COPY --from=<image>` names when
+// it is not a stage, so those are checked too — but only checked: they are
+// not added to the refresh list, which stays FROM-only as before. (`RUN
+// --mount=from=` needs BuildKit; the classic builder refuses any RUN flag.)
+// A reference built from ARGs, in FROM or COPY --from, is not listed by
+// dockerfileRefs and so still cannot be checked here.
 func (w *Watcher) refreshBaseImages(ctx context.Context, namespace, path string) error {
-	refs, err := dockerfileBases(path)
+	refs, copyFrom, err := dockerfileRefs(path)
 	if err != nil {
 		return nil // the build reads the same file and reports the real error
 	}
-	for _, ref := range refs {
-		if err := checkImageRegistryAllowed(ctx, namespace, ref); err != nil {
-			return fmt.Errorf("FROM %s: %w", ref, err)
+	if tenancy.IsTenant(namespace) {
+		for _, ref := range refs {
+			if err := checkImageRegistryAllowed(ctx, namespace, ref); err != nil {
+				return fmt.Errorf("FROM %s: %w", ref, err)
+			}
+		}
+		for _, ref := range copyFrom {
+			if err := checkImageRegistryAllowed(ctx, namespace, ref); err != nil {
+				return fmt.Errorf("COPY --from=%s: %w", ref, err)
+			}
 		}
 	}
 	for _, ref := range refs {
@@ -99,18 +115,46 @@ func (w *Watcher) refreshBaseImages(ctx context.Context, namespace, path string)
 // reference built from ARGs is skipped: the first is not an image, the second
 // has nothing to pull, and the third cannot be resolved without the build.
 func dockerfileBases(path string) ([]string, error) {
+	refs, _, err := dockerfileRefs(path)
+	return refs, err
+}
+
+// dockerfileRefs is dockerfileBases plus the images `COPY --from=` names. A
+// --from naming an earlier stage (case-insensitively, as for FROM) or a stage
+// index is not an image; one built from ARGs cannot be resolved here.
+func dockerfileRefs(path string) (refs, copyFrom []string, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 
 	stages := map[string]bool{}
 	seen := map[string]bool{}
-	var refs []string
+	seenCopy := map[string]bool{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
+		if len(fields) >= 2 && strings.EqualFold(fields[0], "COPY") {
+			for _, fl := range fields[1:] {
+				if !strings.HasPrefix(fl, "--") {
+					break
+				}
+				if len(fl) < 7 || !strings.EqualFold(fl[:7], "--from=") {
+					continue
+				}
+				ref := fl[7:]
+				if _, nerr := strconv.Atoi(ref); nerr == nil {
+					continue // stage index
+				}
+				if ref == "" || stages[strings.ToLower(ref)] || strings.Contains(ref, "$") || seenCopy[ref] {
+					continue
+				}
+				seenCopy[ref] = true
+				copyFrom = append(copyFrom, ref)
+			}
+			continue
+		}
 		if len(fields) < 2 || !strings.EqualFold(fields[0], "FROM") {
 			continue
 		}
@@ -132,5 +176,5 @@ func dockerfileBases(path string) ([]string, error) {
 		seen[ref] = true
 		refs = append(refs, ref)
 	}
-	return refs, sc.Err()
+	return refs, copyFrom, sc.Err()
 }

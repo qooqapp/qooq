@@ -52,7 +52,8 @@ var errBlockedAddress = errors.New("resolves to a loopback, private, link-local 
 // protocol assignments (192.0.0.0/24), benchmarking (198.18.0.0/15), the
 // reserved 240.0.0.0/4 (broadcast included), deprecated IPv4-compatible IPv6
 // (::/96), deprecated site-local (fec0::/10) and local-use NAT64
-// (64:ff9b:1::/48).
+// (64:ff9b:1::/48). Teredo (2001::/32) is refused whole: it tunnels to an
+// IPv4 address, and no tenant git host or registry needs it.
 var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("0.0.0.0/8"),
@@ -62,6 +63,7 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("::/96"),
 	netip.MustParsePrefix("fec0::/10"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2001::/32"), // Teredo: tunnels to an IPv4 address
 }
 
 // Prefixes that carry an IPv4 address inside an IPv6 one, which the network
