@@ -17,7 +17,7 @@ import (
 func (h *handlers) reserve(w http.ResponseWriter, r *http.Request) {
 	var req client.DeployRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.Name == "" {

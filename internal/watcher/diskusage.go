@@ -151,7 +151,7 @@ func (w *Watcher) handleQuotaHold(c *gin.Context) {
 		Reason string `json:"reason"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		respondErr(c, http.StatusBadRequest, err)
+		respondDecodeErr(c, err)
 		return
 	}
 	t, err := getTargetByName(w.db, c.Param("name"))

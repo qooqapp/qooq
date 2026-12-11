@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/qooqapp/qooq/internal/core"
+	"github.com/qooqapp/qooq/internal/httplimit"
 	"github.com/qooqapp/qooq/internal/ingress"
 	"github.com/qooqapp/qooq/internal/runtime"
 	"github.com/qooqapp/qooq/pkg/client"
@@ -98,7 +99,7 @@ func (h *handlers) version(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) deploy(w http.ResponseWriter, r *http.Request) {
 	var req client.DeployRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.Name == "" || req.Image == "" {
@@ -121,7 +122,7 @@ func (h *handlers) deploy(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) upsertComponent(w http.ResponseWriter, r *http.Request) {
 	var req client.DeployRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.Name == "" || req.Image == "" {
@@ -262,7 +263,7 @@ func (h *handlers) componentLogs(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) pushImage(w http.ResponseWriter, r *http.Request) {
 	var req client.PushRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.Ref == "" {
@@ -284,7 +285,7 @@ func (h *handlers) pushImage(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) pullImage(w http.ResponseWriter, r *http.Request) {
 	var req client.PullRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.Ref == "" {
@@ -310,7 +311,7 @@ func (h *handlers) pullImage(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) digestImage(w http.ResponseWriter, r *http.Request) {
 	var req client.ImageDigestRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.Ref == "" {
@@ -547,7 +548,7 @@ func (h *handlers) componentEvents(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) createGroup(w http.ResponseWriter, r *http.Request) {
 	var req client.CreateGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.Name == "" {
@@ -627,7 +628,7 @@ func (h *handlers) groupBatch(w http.ResponseWriter, r *http.Request, op func(co
 func (h *handlers) addMember(w http.ResponseWriter, r *http.Request) {
 	var req client.AddMemberRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDecodeErr(w, err)
 		return
 	}
 	if req.ComponentID == "" {
@@ -959,6 +960,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, client.ErrorResponse{Error: err.Error()})
+}
+
+// writeDecodeErr reports a JSON body that did not decode: 413 when it was
+// over httplimit.MaxJSONBodyBytes (requireJSONContentType caps every JSON
+// route), 400 otherwise.
+func writeDecodeErr(w http.ResponseWriter, err error) {
+	if httplimit.TooLarge(err) {
+		writeErr(w, http.StatusRequestEntityTooLarge, httplimit.ErrTooLarge)
+		return
+	}
+	writeErr(w, http.StatusBadRequest, err)
 }
 
 // writeBuildErr reports a failed build with its output attached.

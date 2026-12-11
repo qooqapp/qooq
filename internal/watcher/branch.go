@@ -146,7 +146,7 @@ func (w *Watcher) handleUpdateTarget(c *gin.Context) {
 	}
 	var req UpdateTargetRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondErr(c, http.StatusBadRequest, err)
+		respondDecodeErr(c, err)
 		return
 	}
 	if req.Branch == nil && req.AuthType == nil && req.Domain == nil {

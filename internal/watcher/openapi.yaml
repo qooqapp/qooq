@@ -745,6 +745,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: The JSON request body is larger than 4 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal error (e.g. credential encryption or storage failure).
           content:
@@ -862,6 +868,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '415':
           description: Content-Type is not application/json.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: The JSON request body is larger than 4 MiB.
           content:
             application/json:
               schema:
@@ -1264,6 +1276,12 @@ paths:
           description: >
             Another watcher sharing this database is working on the target
             (it holds the target's claim). Retry once it has finished.
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: The JSON request body is larger than 4 MiB.
           content:
             application/json:
               schema:
@@ -1324,6 +1342,7 @@ paths:
             application/yaml:
               schema: {type: string}
         '400': {description: The manifest does not parse.}
+        '413': {description: 'The manifest is larger than 1 MiB. Refused, not truncated.'}
         '404': {description: No such target.}
 
   /v1/targets/{name}/source:
@@ -1443,6 +1462,11 @@ paths:
             Invalid name (must be a DNS label), missing repo_url, a bad
             manifest_path, or credentials in repo_url given together with
             auth_credential or another auth_type.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '413':
+          description: The JSON request body is larger than 4 MiB.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorResponse'}

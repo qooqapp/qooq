@@ -148,6 +148,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
     put:
@@ -186,6 +188,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
     get:
@@ -469,6 +473,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
     get:
@@ -534,6 +540,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
     get:
@@ -664,6 +672,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
 
   /v1/groups/{id}/members/{componentID}:
     parameters:
@@ -714,6 +724,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -747,6 +759,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "502":
           description: Registry lookup failed (network, auth, etc).
           content:
@@ -933,6 +947,15 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     UnsupportedMediaType:
       description: Content-Type must be application/json.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: >
+        The JSON request body is larger than 4 MiB. Applies to every route
+        that takes a JSON body; the image load and build streams are not
+        subject to it.
       content:
         application/json:
           schema:

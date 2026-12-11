@@ -15,6 +15,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+
+	"github.com/qooqapp/qooq/internal/httplimit"
 )
 
 // defaultAllowedHosts derives the Host-header allowlist from the bound port:
@@ -69,6 +71,13 @@ func (w *Watcher) registerRoutes(r *gin.Engine) {
 	// gin's HandlersChain must be appended to a fresh slice each time so the
 	// per-route final handler doesn't clobber a shared backing array.
 	chain := func(final gin.HandlerFunc) []gin.HandlerFunc {
+		out := make([]gin.HandlerFunc, 0, len(protect)+2)
+		out = append(out, protect...)
+		return append(out, limitBody, final)
+	}
+	// streamChain is chain without the JSON body cap, for a route that
+	// streams a body and enforces its own limit.
+	streamChain := func(final gin.HandlerFunc) []gin.HandlerFunc {
 		out := make([]gin.HandlerFunc, 0, len(protect)+1)
 		out = append(out, protect...)
 		return append(out, final)
@@ -110,7 +119,7 @@ func (w *Watcher) registerRoutes(r *gin.Engine) {
 	r.PUT("/v1/targets/:name/manifest", chain(w.handlePutManifest)...)
 	// The body is a tar.gz stream, not JSON, so the JSON-only Content-Type
 	// rule the other writes enforce does not apply (upload.go checks its own).
-	r.PUT("/v1/targets/:name/source", chain(w.handleUploadSource)...)
+	r.PUT("/v1/targets/:name/source", streamChain(w.handleUploadSource)...)
 	r.PUT("/v1/targets/:name/inputs", chain(w.handleSetInputs)...)
 	r.POST("/v1/stacks", chain(w.handleCreateStack)...)
 	r.GET("/v1/stacks", chain(w.handleListStacks)...)
@@ -191,6 +200,24 @@ func respondErr(c *gin.Context, status int, err error) {
 	c.JSON(status, errorResponse{Error: err.Error()})
 }
 
+// respondDecodeErr reports a request body that did not decode: 413 when it
+// was over the cap the route chain set (limitBody), 400 otherwise.
+func respondDecodeErr(c *gin.Context, err error) {
+	if httplimit.TooLarge(err) {
+		respondErr(c, http.StatusRequestEntityTooLarge, httplimit.ErrTooLarge)
+		return
+	}
+	respondErr(c, http.StatusBadRequest, err)
+}
+
+// limitBody caps the request body at httplimit.MaxJSONBodyBytes. It is in
+// the chain of every /v1 route except the streaming source upload, which has
+// its own, larger cap (upload.go); the webhook caps its own body too.
+func limitBody(c *gin.Context) {
+	httplimit.Limit(c.Writer, c.Request)
+	c.Next()
+}
+
 func (w *Watcher) handleCreateTarget(c *gin.Context) {
 	// Content-Type must be application/json (c.ContentType strips any
 	// "; charset=..." suffix). Blocks browser no-cors POSTs, which can't set
@@ -201,7 +228,7 @@ func (w *Watcher) handleCreateTarget(c *gin.Context) {
 	}
 	var req CreateTargetRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondErr(c, http.StatusBadRequest, err)
+		respondDecodeErr(c, err)
 		return
 	}
 	if req.Name == "" {
@@ -567,7 +594,7 @@ func (w *Watcher) handleDeployTarget(c *gin.Context) {
 	}
 	var req DeployTargetRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondErr(c, http.StatusBadRequest, err)
+		respondDecodeErr(c, err)
 		return
 	}
 	if req.Image == "" {
@@ -854,7 +881,7 @@ func (w *Watcher) handleSetInputs(c *gin.Context) {
 	}
 	var req SetInputsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondErr(c, http.StatusBadRequest, err)
+		respondDecodeErr(c, err)
 		return
 	}
 	if len(req.Values) == 0 {
@@ -922,8 +949,15 @@ func (w *Watcher) handlePutManifest(c *gin.Context) {
 		respondErr(c, http.StatusNotFound, err)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxManifestBytes))
+	// Over the manifest cap is a 413, not a manifest cut short at 1 MiB and
+	// then reported as invalid YAML (or, worse, accepted).
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxManifestBytes))
 	if err != nil {
+		if httplimit.TooLarge(err) {
+			respondErr(c, http.StatusRequestEntityTooLarge,
+				fmt.Errorf("manifest is larger than %d bytes", maxManifestBytes))
+			return
+		}
 		respondErr(c, http.StatusBadRequest, err)
 		return
 	}
@@ -962,6 +996,10 @@ func (w *Watcher) handlePutSecret(c *gin.Context) {
 
 	var req putSecretRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		if httplimit.TooLarge(err) {
+			respondDecodeErr(c, err)
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "body must be {\"value\": \"...\"}"})
 		return
 	}

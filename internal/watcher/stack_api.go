@@ -19,7 +19,7 @@ func (w *Watcher) handleCreateStack(c *gin.Context) {
 	}
 	var req CreateStackRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respondErr(c, http.StatusBadRequest, err)
+		respondDecodeErr(c, err)
 		return
 	}
 	if req.Name == "" {

@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/qooqapp/qooq/internal/core"
+	"github.com/qooqapp/qooq/internal/httplimit"
 	"github.com/qooqapp/qooq/internal/ingress"
 	"github.com/qooqapp/qooq/internal/version"
 )
@@ -181,6 +182,9 @@ func requireJSONContentType(next http.Handler) http.Handler {
 			writeErr(w, http.StatusUnsupportedMediaType, errors.New("Content-Type must be application/json"))
 			return
 		}
+		// Every route that decodes JSON passes here, so this is where the
+		// body is capped (writeDecodeErr turns the overrun into a 413).
+		httplimit.Limit(w, r)
 		next.ServeHTTP(w, r)
 	})
 }
