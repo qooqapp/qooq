@@ -2,12 +2,15 @@ package watcher
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 func repoCredsWatcher(t *testing.T) (*Watcher, *gin.Engine) {
@@ -194,5 +197,52 @@ func TestLegacyRepoURLCredentialsAreMaskedInResponses(t *testing.T) {
 	}
 	if got := redactRepoURL("git@github.com:o/r.git"); got != "git@github.com:o/r.git" {
 		t.Errorf("scp-style: %q", got)
+	}
+}
+
+// An empty userinfo (https://@host/x) carries no credential: the target is
+// created without one, with the "@" gone, rather than as auth_type=basic
+// with an empty user and password.
+func TestEmptyRepoURLUserinfoIsNoCredential(t *testing.T) {
+	w, r := repoCredsWatcher(t)
+	for i, raw := range []string{"https://@example.test/r", "https://:@example.test/r"} {
+		name := fmt.Sprintf("web%d", i)
+		rec := postJSON(r, "/v1/targets", `{"name":"`+name+`","component_name":"`+name+`","repo_url":"`+raw+`"}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s: create = %d %s", raw, rec.Code, rec.Body.String())
+		}
+		stored, err := getTargetByName(w.db, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.AuthType == AuthTypeBasic || stored.AuthCredential != "" {
+			t.Errorf("%s: stored auth = %q %q, want none", raw, stored.AuthType, stored.AuthCredential)
+		}
+		if stored.RepoURL != "https://example.test/r" {
+			t.Errorf("%s: stored repo_url = %q, want it without the empty userinfo", raw, stored.RepoURL)
+		}
+	}
+}
+
+// After the move above the URL has no userinfo left to mask, so a failure
+// message that echoes the credential the URL used to carry is masked from
+// auth_credential: what recordFailure stores, and the build log.
+func TestRecordFailureMasksABasicCredential(t *testing.T) {
+	w := &Watcher{db: newTestDB(t), log: zap.NewNop()}
+	tg := &Target{Name: "web", ComponentName: "web", RepoURL: "https://example.test/r", Branch: "main",
+		AuthType: AuthTypeBasic, AuthCredential: "deploy-bot:p@ss:w0rd"}
+	if err := w.db.Create(tg).Error; err != nil {
+		t.Fatal(err)
+	}
+	w.recordFailure(tg, errors.New("clone https://deploy-bot:p%40ss%3Aw0rd@example.test/r: auth deploy-bot:p@ss:w0rd rejected, p@ss:w0rd"))
+	w.recordBuildLog(tg, "using password p@ss:w0rd\n")
+	row, err := getTargetByName(w.db, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, got := range map[string]string{"last_build_error": row.LastBuildError, "last_build_log": row.LastBuildLog} {
+		if strings.Contains(got, "w0rd") || strings.Contains(got, "%40ss") {
+			t.Errorf("%s carries the password: %q", what, got)
+		}
 	}
 }

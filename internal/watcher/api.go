@@ -681,7 +681,7 @@ func (w *Watcher) handleDeployTarget(c *gin.Context) {
 
 	comp, err := w.client.Upsert(ctx, deployReq)
 	if err != nil {
-		msg := maskRepoCredentials(err.Error(), t.RepoURL)
+		msg := maskTargetCredentials(err.Error(), t)
 		w.recordFailure(t, err)
 		respondErr(c, http.StatusBadGateway, fmt.Errorf("upsert component (image %s): %s", req.Image, msg))
 		return

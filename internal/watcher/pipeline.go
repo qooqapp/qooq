@@ -58,6 +58,29 @@ func maskRepoCredentials(msg, repoURL string) string {
 	return msg
 }
 
+// maskTargetCredentials is maskRepoCredentials for a target, plus the
+// password of an auth_type=basic credential. Creating a target moves the
+// userinfo out of an http(s) repo_url into exactly that credential
+// (repocreds.go), so after the move the URL has nothing left to mask, and
+// the secret it used to carry would otherwise go unmasked. Expects t as the
+// pipeline holds it, decrypted (decryptTarget); a value still encrypted is
+// not a secret anyone could read in a message, and is skipped.
+func maskTargetCredentials(msg string, t *Target) string {
+	msg = maskRepoCredentials(msg, t.RepoURL)
+	if t.AuthType != AuthTypeBasic || t.AuthCredential == "" || isEncrypted(t.AuthCredential) {
+		return msg
+	}
+	user, pass := basicCredential(t.AuthCredential)
+	if len(pass) < 4 { // same floor as above: a short fragment would redact unrelated text
+		return msg
+	}
+	if user != "" {
+		msg = strings.ReplaceAll(msg, url.UserPassword(user, pass).String()+"@", "***@")
+		msg = strings.ReplaceAll(msg, user+":"+pass, "***")
+	}
+	return strings.ReplaceAll(msg, pass, "***")
+}
+
 // maxManifestBytes caps how large a qooq.yaml the watcher will parse (F9,
 // M17 review). Manifests are small hand-written config files; without a
 // cap a malicious or corrupted repo could hand the watcher an arbitrarily
@@ -168,7 +191,7 @@ func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) error {
 		var err error
 		hash, err = ResolveRemoteHead(t, w.gitAuth())
 		if err != nil {
-			log.Warn("resolve remote head failed", zap.String("err", maskRepoCredentials(err.Error(), t.RepoURL)))
+			log.Warn("resolve remote head failed", zap.String("err", maskTargetCredentials(err.Error(), t)))
 			cause := fmt.Errorf("resolve remote head: %w", err)
 			w.recordFailure(t, cause)
 			return cause
@@ -221,7 +244,7 @@ func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) error {
 			w.recordNeedsInput(t, err.Error(), needs.waitingOn)
 			return nil
 		}
-		log.Error("pipeline failed", zap.String("err", maskRepoCredentials(err.Error(), t.RepoURL)))
+		log.Error("pipeline failed", zap.String("err", maskTargetCredentials(err.Error(), t)))
 		w.recordFailure(t, err)
 		return err
 	}
@@ -968,7 +991,7 @@ func (w *Watcher) runBuildCommand(ctx context.Context, t *Target, dir string, co
 		if len(tail) > 500 {
 			tail = tail[len(tail)-500:]
 		}
-		tail = maskRepoCredentials(tail, t.RepoURL)
+		tail = maskTargetCredentials(tail, t)
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(tail))
 	}
 	w.log.Info("build.command succeeded",
@@ -1310,7 +1333,7 @@ func (w *Watcher) recordDeclaredInputs(t *Target, inputs map[string]manifestInpu
 // pkg/watcherclient both ended up matching on message text, and the correction
 // was the same one both times.
 func (w *Watcher) recordFailure(t *Target, cause error) {
-	msg := collapseRepeatedPrefix(maskRepoCredentials(cause.Error(), t.RepoURL)) // guarded by a round trip, as above
+	msg := collapseRepeatedPrefix(maskTargetCredentials(cause.Error(), t)) // guarded by a round trip, as above
 	now := time.Now()
 	t.LastBuildStatus = BuildStatusFailed
 	t.LastBuildError = msg
@@ -1354,7 +1377,7 @@ func (w *Watcher) recordBuildLog(t *Target, log string) {
 	if log == "" {
 		return
 	}
-	log = maskRepoCredentials(log, t.RepoURL)
+	log = maskTargetCredentials(log, t)
 	t.LastBuildLog = log
 	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).
 		Update("last_build_log", log).Error; err != nil {

@@ -29,6 +29,11 @@ var errRepoURLCredentialsTwice = errors.New(
 // only), which is what go-git built its basic auth from when the URL carried
 // it. ok is false for a URL with no userinfo, or one that is not http(s):
 // the user in ssh://git@host or git@host:x is the ssh login, not a secret.
+//
+// Userinfo with neither a user nor a password (https://@host/x,
+// https://:@host/x) carries no credential: the URL comes back without it and
+// ok is false, so it does not become an auth_type=basic with an empty user
+// and password — which go-git would then send as an Authorization header.
 func splitRepoURLCredentials(raw string) (clean, credential string, ok bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.User == nil {
@@ -38,10 +43,14 @@ func splitRepoURLCredentials(raw string) (clean, credential string, ok bool) {
 		return raw, "", false
 	}
 	credential = u.User.Username()
-	if pass, has := u.User.Password(); has {
+	pass, has := u.User.Password()
+	if has {
 		credential += ":" + pass
 	}
 	u.User = nil
+	if credential == "" || credential == ":" {
+		return u.String(), "", false
+	}
 	return u.String(), credential, true
 }
 
@@ -59,7 +68,7 @@ func basicCredential(cred string) (user, pass string) {
 func moveRepoURLCredentials(repoURL, authType, authCredential string) (string, string, string, error) {
 	clean, cred, ok := splitRepoURLCredentials(repoURL)
 	if !ok {
-		return repoURL, authType, authCredential, nil
+		return clean, authType, authCredential, nil
 	}
 	if authCredential != "" || (authType != "" && authType != AuthTypeNone && authType != AuthTypeBasic) {
 		return "", "", "", errRepoURLCredentialsTwice
