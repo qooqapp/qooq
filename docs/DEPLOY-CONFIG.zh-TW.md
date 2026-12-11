@@ -688,6 +688,18 @@ QOOQ_WATCHER_SECRETS_ALLOW_PROCESS_ENV=false
 - **打錯字會明確報錯並列出可用的 key**，不會安靜地展開成空字串。
 - `run.env_file` 的**檔案內容不做插值**（檔案是資料，裡面的 `${...}` 原樣傳給 app）。
 
+### git 抓取上限：`git.clone_timeout`、`git.max_clone_bytes`
+
+```bash
+QOOQ_WATCHER_GIT_CLONE_TIMEOUT=10m           # 預設 10m：一次 clone 或 ls-remote 超過就放棄
+QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # 預設 1 GiB：只對租戶 namespace
+```
+
+- **`git.clone_timeout`** 對所有 repo 生效：遠端接受連線後就不再送資料，不會再永遠佔住一個 sweep worker。錯誤訊息會點名這個設定。
+- **`git.max_clone_bytes`** 只對租戶 namespace（`<account>--<ns>`）生效：一次 clone 所有請求加總能下載多少。
+  超過就中止，錯誤訊息點名這個設定。你自己的 repo 不設上限。
+- 任一個設成 0 或負數：watcher 拒絕啟動。
+
 ## 多個專案要互連：設定寫在哪
 
 web 前端與 api 後端分屬兩個 repo、各有各的 `qooq.yaml` 時，「誰連得到誰」的設定分成兩半，

@@ -693,6 +693,19 @@ Once it is off, `${env.FOO}` **fails explicitly and tells the author to use `${s
 - **A typo fails explicitly and lists the available keys**; it is never quietly expanded to an empty string.
 - The **file contents of `run.env_file` are not interpolated** (a file is data; any `${...}` inside is passed to the app verbatim).
 
+### Git Fetch Limits: `git.clone_timeout`, `git.max_clone_bytes`
+
+```bash
+QOOQ_WATCHER_GIT_CLONE_TIMEOUT=10m           # default 10m: one clone or ls-remote gives up after this
+QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # default 1 GiB: tenant namespaces only
+```
+
+- **`git.clone_timeout`** applies to every repository: a remote that accepts the connection and then sends nothing
+  no longer holds a sweep worker forever. The error names the setting.
+- **`git.max_clone_bytes`** applies only to tenant namespaces (`<account>--<ns>`): what one clone may download, summed
+  over its requests. Past it the clone stops with an error that names the setting. Your own repositories are not capped.
+- Either set to zero or a negative value: the watcher refuses to start.
+
 ## Connecting Multiple Projects: Where the Settings Go
 
 When the web frontend and the api backend live in two repos, each with its own `qooq.yaml`, the settings for "who can reach whom" split into two halves

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -203,11 +205,69 @@ func newGuardedHTTPClient() *http.Client {
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 	return &http.Client{
-		Transport: tr,
+		Transport: budgetTransport{inner: tr},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
+}
+
+// A tenant's clone is also capped in size: a repository (or a server posing
+// as one) that streams without end would otherwise fill the node's disk or
+// memory before any timeout fires. The cap is on what the guarded client
+// reads — the response bodies, summed over every request one clone or
+// ls-remote makes — and travels in the request context, since the client is
+// shared by every tenant clone in the process. Only the guarded client reads
+// it: the operator's own clones are not capped.
+
+type cloneBudgetKey struct{}
+
+type cloneBudget struct {
+	limit int64
+	used  atomic.Int64
+}
+
+// errCloneTooLarge is a tenant fetch that read past git.max_clone_bytes.
+type errCloneTooLarge struct{ limit int64 }
+
+func (e errCloneTooLarge) Error() string {
+	return fmt.Sprintf("the repository is larger than the %d bytes a clone may download here (git.max_clone_bytes); "+
+		"keep large files out of it (build artifacts, media, datasets)", e.limit)
+}
+
+// withCloneBudget makes the guarded requests made under ctx share one byte
+// budget of limit. limit <= 0 leaves ctx unchanged.
+func withCloneBudget(ctx context.Context, limit int64) context.Context {
+	if limit <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, cloneBudgetKey{}, &cloneBudget{limit: limit})
+}
+
+type budgetTransport struct{ inner http.RoundTripper }
+
+func (b budgetTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := b.inner.RoundTrip(req)
+	if err != nil {
+		return resp, err
+	}
+	if budget, ok := req.Context().Value(cloneBudgetKey{}).(*cloneBudget); ok {
+		resp.Body = &budgetReader{ReadCloser: resp.Body, budget: budget}
+	}
+	return resp, nil
+}
+
+type budgetReader struct {
+	io.ReadCloser
+	budget *cloneBudget
+}
+
+func (r *budgetReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if r.budget.used.Add(int64(n)) > r.budget.limit {
+		return 0, errCloneTooLarge{limit: r.budget.limit}
+	}
+	return n, err
 }
 
 // go-git picks a transport by URL scheme from a process-wide table

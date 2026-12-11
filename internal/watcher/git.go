@@ -1,9 +1,11 @@
 package watcher
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -66,6 +68,59 @@ type gitAuth struct {
 	hostKey sshHostKeyPolicy
 	// appToken is nil unless a external manager is configured.
 	appToken appAuthFunc
+	// fetchTimeout bounds one clone or ls-remote (git.clone_timeout); zero
+	// means defaultCloneTimeout.
+	fetchTimeout time.Duration
+	// maxCloneBytes caps what one fetch of a tenant's repository may
+	// download (git.max_clone_bytes, dialguard.go); zero means
+	// defaultMaxCloneBytes. The operator's own repositories are not capped.
+	maxCloneBytes int64
+}
+
+const (
+	defaultCloneTimeout  = 10 * time.Minute
+	defaultMaxCloneBytes = 1 << 30 // 1 GiB
+)
+
+// fetchContext is the context one clone or ls-remote of t runs under: the
+// timeout, and for a tenant the byte budget the guarded transport enforces.
+// Without the timeout a remote that accepts the connection and then sends
+// nothing held a sweep worker (and the target's lock) forever.
+func (ga gitAuth) fetchContext(t *Target) (context.Context, context.CancelFunc) {
+	timeout := ga.fetchTimeout
+	if timeout <= 0 {
+		timeout = defaultCloneTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	if isTenantSource(t) {
+		limit := ga.maxCloneBytes
+		if limit <= 0 {
+			limit = defaultMaxCloneBytes
+		}
+		ctx = withCloneBudget(ctx, limit)
+	}
+	return ctx, cancel
+}
+
+// fetchErr says which limit a fetch ran into, when it was a limit: go-git
+// reports a deadline as a bare "context deadline exceeded".
+func (ga gitAuth) fetchErr(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	// Asked of the budget, not of err: go-git does not always wrap the
+	// reader's error.
+	if b, ok := ctx.Value(cloneBudgetKey{}).(*cloneBudget); ok && b.used.Load() > b.limit {
+		return errCloneTooLarge{limit: b.limit}
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		timeout := ga.fetchTimeout
+		if timeout <= 0 {
+			timeout = defaultCloneTimeout
+		}
+		return fmt.Errorf("%w (gave up after %s, git.clone_timeout)", err, timeout)
+	}
+	return err
 }
 
 // authMethodFor builds the go-git transport.AuthMethod for a target based on
@@ -191,12 +246,14 @@ func ResolveRemoteHead(t *Target, ga gitAuth) (string, error) {
 		URLs: []string{repoURL},
 	})
 
+	ctx, cancel := ga.fetchContext(t)
+	defer cancel()
 	var refs []*plumbing.Reference
 	err = withAppFallback(t, ga, func(auth transport.AuthMethod) error {
 		var err error
-		refs, err = remote.List(&git.ListOptions{Auth: auth})
+		refs, err = remote.ListContext(ctx, &git.ListOptions{Auth: auth})
 		if err != nil {
-			return fmt.Errorf("list remote refs: %w", err)
+			return fmt.Errorf("list remote refs: %w", ga.fetchErr(ctx, err))
 		}
 		return nil
 	})
@@ -221,10 +278,12 @@ func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	ctx, cancel := ga.fetchContext(t)
+	defer cancel()
 	var repo *git.Repository
 	err = withAppFallback(t, ga, func(auth transport.AuthMethod) error {
 		var err error
-		repo, err = git.PlainClone(destDir, false, &git.CloneOptions{
+		repo, err = git.PlainCloneContext(ctx, destDir, false, &git.CloneOptions{
 			URL:           repoURL,
 			Auth:          auth,
 			ReferenceName: plumbing.NewBranchReferenceName(t.Branch),
@@ -232,7 +291,7 @@ func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
 			Depth:         1,
 		})
 		if err != nil {
-			return fmt.Errorf("clone: %w", err)
+			return fmt.Errorf("clone: %w", ga.fetchErr(ctx, err))
 		}
 		return nil
 	})

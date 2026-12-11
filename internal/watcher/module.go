@@ -133,6 +133,13 @@ const (
 	// verification entirely (dev/test only; logs a warning at startup).
 	configGitInsecureHostKey = "git.insecure_host_key"
 
+	// configGitCloneTimeout bounds one clone or ls-remote (default 10m).
+	configGitCloneTimeout = "git.clone_timeout"
+	// configGitMaxCloneBytes caps what one fetch of a tenant namespace's
+	// repository may download (default 1 GiB; dialguard.go). The operator's
+	// own repositories are not capped.
+	configGitMaxCloneBytes = "git.max_clone_bytes"
+
 	// configBackupDir/Interval/Keep (risk #6) drive scheduled sqlite backups.
 	// An empty dir (the default) disables automatic backups entirely, matching
 	// the pre-existing manual-only /v1/backup behaviour.
@@ -262,6 +269,11 @@ type Watcher struct {
 	sshKnownHosts string
 	sshInsecure   bool
 
+	// gitFetchTimeout / gitMaxCloneBytes bound one git fetch (git.go,
+	// dialguard.go).
+	gitFetchTimeout  time.Duration
+	gitMaxCloneBytes int64
+
 	// defaultArch (M21) is the fallback requests.arch checkRequests enforces
 	// when a manifest doesn't set requests.arch itself (see effectiveArch).
 	// Empty means no fallback (v1 default: unchanged behavior).
@@ -366,7 +378,8 @@ func (m *Watcher) sshHostKey() sshHostKeyPolicy {
 // gitAuth bundles everything the git helpers need to authenticate: the host key
 // policy, and (managed deployments only) the way to fetch a GitHub App clone credential.
 func (m *Watcher) gitAuth() gitAuth {
-	return gitAuth{hostKey: m.sshHostKey(), appToken: m.appCloneAuth()}
+	return gitAuth{hostKey: m.sshHostKey(), appToken: m.appCloneAuth(),
+		fetchTimeout: m.gitFetchTimeout, maxCloneBytes: m.gitMaxCloneBytes}
 }
 
 func Module(scope string) fx.Option {
@@ -407,6 +420,8 @@ func (m *Watcher) InitDefaultConfigs() {
 	viper.SetDefault(configRegistryPassword, "")
 	viper.SetDefault(configGitKnownHosts, "")
 	viper.SetDefault(configGitInsecureHostKey, false)
+	viper.SetDefault(configGitCloneTimeout, defaultCloneTimeout)
+	viper.SetDefault(configGitMaxCloneBytes, int64(defaultMaxCloneBytes))
 	viper.SetDefault(configBackupDir, "")
 	viper.SetDefault(configBackupInterval, defaultBackupInterval)
 	viper.SetDefault(configBaseRefreshInterval, defaultBaseRefreshInterval)
@@ -510,6 +525,16 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 	m.sshInsecure = viper.GetBool(configGitInsecureHostKey)
 	if m.sshInsecure {
 		m.log.Warn("SSH host key verification is DISABLED (QOOQ_WATCHER_GIT_INSECURE_HOST_KEY); clones are vulnerable to MITM — dev/test only")
+	}
+	m.gitFetchTimeout = viper.GetDuration(configGitCloneTimeout)
+	if m.gitFetchTimeout <= 0 {
+		return fmt.Errorf("watcher: %s must be a positive duration (e.g. 10m), got %q",
+			configGitCloneTimeout, viper.GetString(configGitCloneTimeout))
+	}
+	m.gitMaxCloneBytes = viper.GetInt64(configGitMaxCloneBytes)
+	if m.gitMaxCloneBytes <= 0 {
+		return fmt.Errorf("watcher: %s must be a positive number of bytes, got %q",
+			configGitMaxCloneBytes, viper.GetString(configGitMaxCloneBytes))
 	}
 
 	m.defaultArch = viper.GetString(configRequestsDefaultArch)
