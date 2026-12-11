@@ -102,22 +102,37 @@ func (m *Monitor) adoptRunning(ctx context.Context) {
 			continue
 		}
 		if cid := c.Labels[core.LabelComponentID]; cid != "" {
+			m.mu.Lock()
+			_, tracked := m.streams[c.ID]
+			m.mu.Unlock()
 			m.startStream(c.ID, cid)
 			m.startHealthCheck(c.ID, cid)
-			m.log.Info("monitor: adopted running container", "container", c.ID, "component", cid)
+			if !tracked {
+				m.log.Info("monitor: adopted running container", "container", c.ID, "component", cid)
+			}
 		}
 	}
 }
 
 // runEvents subscribes to managed-container events and dispatches them until
 // ctx is cancelled. It reconnects on stream errors.
+//
+// A reconnect does not ask for the events missed while the stream was down
+// (there is no Since), so a container that started in that gap would have no
+// stats stream and no health checker until its next lifecycle event. After
+// each re-subscription the running containers are adopted again — listed
+// after subscribing, so one starting in between is seen by one or the other;
+// startStream and startHealthCheck skip containers already tracked.
 func (m *Monitor) runEvents(ctx context.Context) {
 	filter := runtime.Filter{Labels: map[string]string{core.LabelManaged: "true"}}
-	for {
+	for resubscribe := false; ; resubscribe = true {
 		if ctx.Err() != nil {
 			return
 		}
 		events, errs := m.rt.Events(ctx, filter)
+		if resubscribe {
+			m.adoptRunning(ctx)
+		}
 		loop := true
 		for loop {
 			select {
