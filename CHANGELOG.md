@@ -3,7 +3,7 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
-## Unreleased
+## v0.8.1 — 2026-12-15
 
 - Watcher: deploy history. Every finished deploy of a target (build, image deploy, rollback) is now
   recorded with its trigger (`poll`, `force`, `upload`, `image`, `rollback`, `branch`, `inputs`, `manifest`,
@@ -14,6 +14,7 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   `actor` (`?actor=`, or `"actor"` in the deploy body), a display name stored with the deploy it causes.
   `pkg/watcherclient` adds `ListDeploys` and `TriggerTargetWith`, `DeployImageWith`,
   `RollbackTargetWith`, `UploadSourceWith` taking `ActionOptions{Actor}`; existing methods are unchanged.
+- go-git v5.19.4.
 
 ## v0.8.0 — 2026-12-11
 
