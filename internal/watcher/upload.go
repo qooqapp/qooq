@@ -185,7 +185,11 @@ func (w *Watcher) handleUploadSource(c *gin.Context) {
 	now := time.Now()
 	updates := map[string]any{"upload_revision": revision, "last_upload_at": now}
 	if force {
-		updates["force_rebuild"] = true
+		forceRebuild(updates, triggerUpload, actorFrom(c))
+	} else if queued {
+		// Not forced, but this upload is what the next build deploys.
+		updates["build_trigger"] = triggerUpload
+		updates["build_actor"] = actorFrom(c)
 	}
 	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(updates).Error; err != nil {
 		respondErr(c, http.StatusInternalServerError, err)

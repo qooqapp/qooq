@@ -314,6 +314,7 @@ stays local to the node.
 | Injected files (`run.files`) | `mounts.dir/…/<sha7>/` | Versioned by commit, the latest 2 are kept |
 | Uploaded source (`deploy_mode: upload`) | the watcher's `uploads.dir/<target>/` | The latest 2 are kept per target |
 | Most recent build output | `Target.LastBuildLog` | Only the latest is stored, `GET /v1/targets/{name}/build-log` |
+| Deploy history | the watcher's `deploy_history` table | One row per finished deploy or rollback, the newest 50 per target; deleted with the target. `GET /v1/targets/{name}/deploys` |
 | process instance state | `<proc-dir>/<id>/meta.json` + stdout/stderr.log | Log capped at 10MB |
 | build artifact | the watcher's `artifacts/<ns-comp>/<sha7>/` | Keeps current + previous |
 | Scheduled backups | qooqd `-backup-dir` / watcher `backup.dir` | `pkg/blobstore` is the interface for where they land |

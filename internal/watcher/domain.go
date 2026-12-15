@@ -96,10 +96,9 @@ func (w *Watcher) setTargetDomain(name, domain string) (t *Target, changed bool,
 		return nil, false, err
 	}
 
-	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(map[string]any{
-		"deploy_spec":   string(spec),
-		"force_rebuild": true,
-	}).Error; err != nil {
+	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(forceRebuild(map[string]any{
+		"deploy_spec": string(spec),
+	}, triggerDomain, "")).Error; err != nil {
 		return nil, false, err
 	}
 	if err := triggerNow(w.db, name); err != nil {

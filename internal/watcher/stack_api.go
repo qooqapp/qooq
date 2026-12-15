@@ -259,7 +259,7 @@ func (w *Watcher) handleDeleteStack(c *gin.Context) {
 		}
 	}
 
-	if err := w.db.Where("stack_name = ?", name).Delete(&Target{}).Error; err != nil {
+	if err := deleteStackTargetsWithHistory(w.db, name); err != nil {
 		respondErr(c, http.StatusInternalServerError, err)
 		return
 	}

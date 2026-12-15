@@ -113,6 +113,7 @@ func (w *Watcher) runImageDeploy(ctx context.Context, t *Target, username, passw
 	if err != nil {
 		return err
 	}
+	noteImage(t, t.ImageRef)
 
 	comp, err := w.client.Upsert(ctx, req)
 	if err != nil {
@@ -159,6 +160,7 @@ func (w *Watcher) recordImageSuccess(t *Target, newImageRef, digest string) erro
 		// Done what was asked; same as recordSuccess on the source side.
 		"force_rebuild": false,
 	}
+	clearTrigger(t, updates)
 	if newImageRef != "" && newImageRef != t.ImageRef {
 		t.ImageRef = newImageRef
 		updates["image_ref"] = newImageRef
@@ -171,5 +173,9 @@ func (w *Watcher) recordImageSuccess(t *Target, newImageRef, digest string) erro
 		t.LastBuildRevision = digest
 		updates["last_build_revision"] = digest
 	}
-	return w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(updates).Error
+	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(updates).Error; err != nil {
+		return err
+	}
+	w.recordDeploy(t, BuildStatusSuccess, "")
+	return nil
 }

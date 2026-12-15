@@ -167,11 +167,34 @@ func (c *Client) BuildLog(ctx context.Context, name string) (string, error) {
 // means "look now", and looking finds the same commit — fine for "did I miss a
 // push?", useless when the commit is right and something around it changed.
 func (c *Client) TriggerTarget(ctx context.Context, name string, force bool) error {
-	path := "/v1/targets/" + name + "/trigger"
+	return c.TriggerTargetWith(ctx, name, force, ActionOptions{})
+}
+
+// TriggerTargetWith is TriggerTarget with ActionOptions. The actor is
+// recorded on the deploy a forced trigger causes; a plain trigger causes no
+// deploy by itself, so it records none.
+func (c *Client) TriggerTargetWith(ctx context.Context, name string, force bool, opts ActionOptions) error {
+	q := url.Values{}
 	if force {
-		path += "?force=1"
+		q.Set("force", "1")
 	}
-	return c.do(ctx, http.MethodPost, path, nil, nil)
+	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+name+"/trigger", opts.query(q)), nil, nil)
+}
+
+// query adds the options to q and returns it.
+func (o ActionOptions) query(q url.Values) url.Values {
+	if o.Actor != "" {
+		q.Set("actor", o.Actor)
+	}
+	return q
+}
+
+// withQuery appends q to path when it is not empty.
+func withQuery(path string, q url.Values) string {
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
 }
 
 // StopTarget and StartTarget act on what is running, leaving the target, its
@@ -194,7 +217,27 @@ func (c *Client) StartTarget(ctx context.Context, name string) error {
 // /v1/targets/{name}/rollback). 409: nothing to go back to; 423: a deploy is
 // in progress. Calling it twice goes forward again.
 func (c *Client) RollbackTarget(ctx context.Context, name string) error {
-	return c.do(ctx, http.MethodPost, "/v1/targets/"+name+"/rollback", nil, nil)
+	return c.RollbackTargetWith(ctx, name, ActionOptions{})
+}
+
+// RollbackTargetWith is RollbackTarget with ActionOptions.
+func (c *Client) RollbackTargetWith(ctx context.Context, name string, opts ActionOptions) error {
+	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+name+"/rollback", opts.query(url.Values{})), nil, nil)
+}
+
+// ListDeploys returns the target's most recent finished deploys, newest first
+// (GET /v1/targets/{name}/deploys). limit <= 0 is the watcher's default (20);
+// the watcher returns at most 50.
+func (c *Client) ListDeploys(ctx context.Context, name string, limit int) ([]DeployRecord, error) {
+	q := url.Values{}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	var out DeployHistoryResponse
+	if err := c.do(ctx, http.MethodGet, withQuery("/v1/targets/"+url.PathEscape(name)+"/deploys", q), nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Deploys, nil
 }
 
 // PauseTarget and ResumeTarget stop and restart automatic deploys. What is
@@ -247,8 +290,13 @@ func (c *Client) SetDomain(ctx context.Context, name, domain string) (*TargetRes
 // a CI pipeline that just built and pushed image. Returns the target's
 // updated state.
 func (c *Client) DeployImage(ctx context.Context, name, image string) (*TargetResponse, error) {
+	return c.DeployImageWith(ctx, name, image, ActionOptions{})
+}
+
+// DeployImageWith is DeployImage with ActionOptions.
+func (c *Client) DeployImageWith(ctx context.Context, name, image string, opts ActionOptions) (*TargetResponse, error) {
 	var out TargetResponse
-	req := DeployTargetRequest{Image: image}
+	req := DeployTargetRequest{Image: image, Actor: opts.Actor}
 	if err := c.do(ctx, http.MethodPost, "/v1/targets/"+name+"/deploy", req, &out); err != nil {
 		return nil, err
 	}
@@ -413,10 +461,16 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body []byte) ([
 // The response's BuildGeneration is the baseline to wait above, and
 // BuildQueued false means nothing will be built (same content as deployed).
 func (c *Client) UploadSource(ctx context.Context, name string, body io.Reader, force bool) (*UploadSourceResponse, error) {
-	path := "/v1/targets/" + url.PathEscape(name) + "/source"
+	return c.UploadSourceWith(ctx, name, body, force, ActionOptions{})
+}
+
+// UploadSourceWith is UploadSource with ActionOptions.
+func (c *Client) UploadSourceWith(ctx context.Context, name string, body io.Reader, force bool, opts ActionOptions) (*UploadSourceResponse, error) {
+	q := url.Values{}
 	if force {
-		path += "?force=1"
+		q.Set("force", "1")
 	}
+	path := withQuery("/v1/targets/"+url.PathEscape(name)+"/source", opts.query(q))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.baseURL+path, body)
 	if err != nil {
 		return nil, err

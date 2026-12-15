@@ -21,6 +21,8 @@ type InputResponse = watcherclient.InputResponse
 type SetInputsRequest = watcherclient.SetInputsRequest
 type UpdateTargetRequest = watcherclient.UpdateTargetRequest
 type UploadSourceResponse = watcherclient.UploadSourceResponse
+type DeployRecord = watcherclient.DeployRecord
+type DeployHistoryResponse = watcherclient.DeployHistoryResponse
 
 // deploySpecFields mirrors client.DeployRequest minus Name/Image, which the
 // pipeline fills in itself. Stored/parsed as JSON in Target.DeploySpec.

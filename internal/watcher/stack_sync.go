@@ -175,8 +175,9 @@ func (w *Watcher) reconcileProjects(stack *Stack, r *stackManifest) (map[string]
 			// Deploy inputs changed without the project's own repo necessarily
 			// moving — the same situation an edited generated manifest creates,
 			// and the same remedy.
-			updates["force_rebuild"] = true
+			forceRebuild(updates, triggerStack, "")
 			current.ForceRebuild = true
+			current.BuildTrigger, current.BuildActor = triggerStack, ""
 			if err := w.db.Model(&Target{}).Where("id = ?", current.ID).Updates(updates).Error; err != nil {
 				return nil, nil, fmt.Errorf("projects.%s: update target: %w", name, err)
 			}

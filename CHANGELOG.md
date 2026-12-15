@@ -3,6 +3,18 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## Unreleased
+
+- Watcher: deploy history. Every finished deploy of a target (build, image deploy, rollback) is now
+  recorded with its trigger (`poll`, `force`, `upload`, `image`, `rollback`, `branch`, `inputs`, `manifest`,
+  `domain` or `stack`), the commit, its message and author, success or failure with the first line of the error,
+  start and finish times and the image deployed. `GET /v1/targets/{name}/deploys?limit=` lists them
+  newest first (default 20, at most 50); the newest 50 per target are kept, and removing a target
+  removes its history. The trigger, deploy, rollback and source-upload endpoints accept an optional
+  `actor` (`?actor=`, or `"actor"` in the deploy body), a display name stored with the deploy it causes.
+  `pkg/watcherclient` adds `ListDeploys` and `TriggerTargetWith`, `DeployImageWith`,
+  `RollbackTargetWith`, `UploadSourceWith` taking `ActionOptions{Actor}`; existing methods are unchanged.
+
 ## v0.8.0 — 2026-12-11
 
 - Watcher: new setting `tenant.allowed_registries` (`QOOQ_WATCHER_TENANT_ALLOWED_REGISTRIES`, comma-separated).

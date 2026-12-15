@@ -272,9 +272,25 @@ func ResolveRemoteHead(t *Target, ga gitAuth) (string, error) {
 // into destDir (which must already exist and be empty), returning the resolved
 // HEAD commit hash.
 func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
+	c, err := cloneBranchCommit(t, destDir, ga)
+	return c.hash, err
+}
+
+// clonedCommit is the commit a clone landed on. message and author are for
+// the deploy history and best-effort: empty when the commit object could not
+// be read.
+type clonedCommit struct {
+	hash    string
+	message string
+	author  string
+}
+
+// cloneBranchCommit is cloneBranch, also reporting the HEAD commit's message
+// and author name.
+func cloneBranchCommit(t *Target, destDir string, ga gitAuth) (clonedCommit, error) {
 	repoURL, err := repoURLFor(t)
 	if err != nil {
-		return "", err
+		return clonedCommit{}, err
 	}
 	ctx, cancel := ga.fetchContext(t)
 	defer cancel()
@@ -300,19 +316,25 @@ func cloneBranch(t *Target, destDir string, ga gitAuth) (string, error) {
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return clonedCommit{}, err
 	}
 
 	head, err := repo.Head()
 	if err != nil {
-		return "", fmt.Errorf("resolve HEAD after clone: %w", err)
+		return clonedCommit{}, fmt.Errorf("resolve HEAD after clone: %w", err)
 	}
 	if tenant {
 		if err := checkoutWithinLimit(repo, head.Hash(), ga.cloneLimit()); err != nil {
-			return "", err
+			return clonedCommit{}, err
 		}
 	}
-	return head.Hash().String(), nil
+	out := clonedCommit{hash: head.Hash().String()}
+	if c, err := repo.CommitObject(head.Hash()); err == nil {
+		// Both come from the repository: untrusted, and shown to people.
+		out.message = truncateRunes(sanitizeText(c.Message, true), commitMessageMax)
+		out.author = truncateRunes(sanitizeText(c.Author.Name, false), actorMax)
+	}
+	return out, nil
 }
 
 // cloneLimit is git.max_clone_bytes with its default applied.

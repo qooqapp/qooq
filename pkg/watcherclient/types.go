@@ -265,6 +265,86 @@ type StackProjectResponse struct {
 // pipeline entirely.
 type DeployTargetRequest struct {
 	Image string `json:"image"`
+	// Actor is an optional display name recorded on the deploy history row.
+	// The ?actor= query parameter, when given, takes precedence.
+	Actor string `json:"actor,omitempty"`
+}
+
+// Deploy trigger values: what caused a deploy (DeployRecord.Trigger).
+const (
+	// DeployTriggerPoll is the watcher finding a new revision by itself
+	// (polling, a webhook, a plain trigger), or redeploying a component that
+	// disappeared.
+	DeployTriggerPoll = "poll"
+	// DeployTriggerForce is an explicit rebuild of an unchanged revision
+	// (trigger with force=1).
+	DeployTriggerForce = "force"
+	// DeployTriggerUpload is an uploaded source archive.
+	DeployTriggerUpload = "upload"
+	// DeployTriggerImage is POST /v1/targets/{name}/deploy with an image.
+	DeployTriggerImage = "image"
+	// DeployTriggerRollback is POST /v1/targets/{name}/rollback.
+	DeployTriggerRollback = "rollback"
+	// DeployTriggerBranch is a change of the target's branch.
+	DeployTriggerBranch = "branch"
+	// DeployTriggerInputs is a change of the target's input values.
+	DeployTriggerInputs = "inputs"
+	// DeployTriggerManifest is an edit of the target's generated manifest.
+	DeployTriggerManifest = "manifest"
+	// DeployTriggerDomain is a change of the target's domain.
+	DeployTriggerDomain = "domain"
+	// DeployTriggerStack is a change of the project's definition in its
+	// stack manifest.
+	DeployTriggerStack = "stack"
+)
+
+// DeployRecord is one finished deploy attempt of a target
+// (GET /v1/targets/{name}/deploys). An attempt in progress has no record yet;
+// the target's own last_build_status says "building".
+type DeployRecord struct {
+	ID     uint64 `json:"id"`
+	Target string `json:"target"`
+	// Generation is the target's build_generation for this attempt. A
+	// rollback starts no build and carries the generation it rolled back from.
+	Generation uint64 `json:"generation"`
+	// Trigger is one of the DeployTrigger* values.
+	Trigger string `json:"trigger"`
+	// Actor is the display name the caller passed with the request that
+	// caused this deploy; empty for polling and when none was passed.
+	Actor string `json:"actor,omitempty"`
+	// Revision is the commit hash (source), the image digest or reference
+	// (image), or the archive revision (upload); for a rollback, the version
+	// rolled back to.
+	Revision string `json:"revision,omitempty"`
+	// CommitMessage (at most 200 characters) and CommitAuthor (name only) are
+	// read from the cloned commit; empty for uploads, images and rollbacks.
+	CommitMessage string `json:"commit_message,omitempty"`
+	CommitAuthor  string `json:"commit_author,omitempty"`
+	// Status is "success" or "failed".
+	Status string `json:"status"`
+	// ErrorSummary is the first line of the error, for a failed deploy.
+	ErrorSummary string     `json:"error_summary,omitempty"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	FinishedAt   time.Time  `json:"finished_at"`
+	// ImageRef is the image the attempt deployed. For a process-runtime
+	// target it is the artifact's version directory
+	// ("<namespace-component>/<sha7>"), not its path on the host.
+	ImageRef string `json:"image_ref,omitempty"`
+}
+
+// DeployHistoryResponse is the body of GET /v1/targets/{name}/deploys.
+type DeployHistoryResponse struct {
+	// Deploys is newest first.
+	Deploys []DeployRecord `json:"deploys"`
+}
+
+// ActionOptions are optional details of a request that deploys or rolls
+// back (TriggerTargetWith, DeployImageWith, RollbackTargetWith,
+// UploadSourceWith).
+type ActionOptions struct {
+	// Actor is a display name recorded on the deploy history row. The
+	// watcher strips control characters and keeps at most 64 characters.
+	Actor string
 }
 
 // UpdateTargetRequest is the body of PUT /v1/targets/{name}: the fields of an

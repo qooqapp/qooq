@@ -37,6 +37,20 @@ components:
         no token configured, all routes that would otherwise require this
         scheme accept unauthenticated requests instead.
 
+  parameters:
+    Actor:
+      name: actor
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      description: >
+        Display name of whoever asked (for example "alice"), recorded on the
+        deploy history row of the deploy this request causes. Optional;
+        control and formatting characters are removed and it is cut to 64
+        characters.
+
   schemas:
     ErrorResponse:
       type: object
@@ -686,8 +700,95 @@ components:
         image:
           type: string
           description: Image ref to pull and deploy right now.
+        actor:
+          type: string
+          maxLength: 64
+          description: >
+            Display name recorded on the deploy history row, like the ?actor=
+            query parameter (which takes precedence when both are given).
       example:
         image: ghcr.io/acme/api:1.2.3
+    DeployRecord:
+      type: object
+      description: One finished deploy attempt of a target.
+      required: [id, target, generation, trigger, status, finished_at]
+      properties:
+        id:
+          type: integer
+          description: Increases with every record; newer records have larger ids.
+        target:
+          type: string
+        generation:
+          type: integer
+          description: >
+            The target's build_generation for this attempt. A rollback starts
+            no build and carries the generation it rolled back from.
+        trigger:
+          type: string
+          enum: [poll, force, upload, image, rollback, branch, inputs, manifest, domain, stack]
+          description: >
+            What caused the deploy. poll: the watcher found a new revision
+            itself (polling, a webhook, a plain trigger) or redeployed a
+            component that had disappeared. force: trigger with force=1.
+            upload: an uploaded source archive. image: POST .../deploy.
+            rollback: POST .../rollback. branch, domain: a change of that
+            setting. inputs: new input values. manifest: an edited generated
+            manifest. stack: the project's definition changed in its stack
+            manifest.
+        actor:
+          type: string
+          description: The actor passed with the request that caused it, if any.
+        revision:
+          type: string
+          description: >
+            Commit hash (source), image digest or ref (image), archive revision
+            (upload); for a rollback, the version rolled back to.
+        commit_message:
+          type: string
+          description: The commit's message, at most 200 characters. Source targets only.
+        commit_author:
+          type: string
+          description: The commit's author name. Source targets only.
+        status:
+          type: string
+          enum: [success, failed]
+        error_summary:
+          type: string
+          description: First line of the error, for a failed deploy.
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        image_ref:
+          type: string
+          description: >
+            The image deployed. For a process-runtime target, the artifact's
+            version directory ("<namespace-component>/<sha7>"), not a host path.
+    DeployHistoryResponse:
+      type: object
+      required: [deploys]
+      properties:
+        deploys:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/DeployRecord'
+      example:
+        deploys:
+          - id: 42
+            target: web
+            generation: 7
+            trigger: force
+            actor: alice
+            revision: 3f2c9e1d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d
+            commit_message: Fix the signup form
+            commit_author: Alice
+            status: success
+            started_at: "2026-12-14T09:30:00Z"
+            finished_at: "2026-12-14T09:31:12Z"
+            image_ref: web:3f2c9e1
 
 paths:
   /v1/targets:
@@ -956,7 +1057,9 @@ paths:
         Swaps the component's image for the one it ran before (qooqd's
         rollback, so a second call goes forward again). The target is not
         changed: polling sees no new commit, so the rollback stays until the
-        next push or an explicit deploy.
+        next push or an explicit deploy. A rollback that was carried out
+        (or failed at qooqd) is recorded in the deploy history with trigger
+        "rollback".
       operationId: rollbackTarget
       parameters:
         - name: name
@@ -965,6 +1068,7 @@ paths:
           schema:
             type: string
           description: Target name.
+        - $ref: '#/components/parameters/Actor'
       responses:
         '204':
           description: Rolled back.
@@ -1191,6 +1295,12 @@ paths:
           schema:
             type: string
           description: Target name.
+        - name: force
+          in: query
+          required: false
+          schema: {type: string, enum: ["1"]}
+          description: Rebuild even when the remote has not moved.
+        - $ref: '#/components/parameters/Actor'
       responses:
         '202':
           description: Accepted; the target will be checked on the next sweep tick.
@@ -1235,6 +1345,7 @@ paths:
           schema:
             type: string
           description: Target name.
+        - $ref: '#/components/parameters/Actor'
       requestBody:
         required: true
         content:
@@ -1294,6 +1405,54 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/targets/{name}/deploys:
+    get:
+      summary: List a target's recent deploys
+      description: >
+        Finished deploy attempts, newest first: builds (success or failure),
+        image deploys and rollbacks. A deploy in progress is not listed; the
+        target's last_build_status says "building". A failed check of the
+        remote is not a deploy and is not listed. The watcher keeps the
+        newest 50 per target; deleting the target deletes them.
+      operationId: listTargetDeploys
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Target name.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+          description: >
+            How many to return. Absent, invalid or below 1 means 20; above 50
+            means 50.
+      responses:
+        '200':
+          description: The deploys, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployHistoryResponse'
+        '401':
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No target with this name.
           content:
             application/json:
               schema:
@@ -1370,6 +1529,7 @@ paths:
           required: false
           schema: {type: string, enum: ["1"]}
           description: Build even when the archive matches what is deployed.
+        - $ref: '#/components/parameters/Actor'
       requestBody:
         required: true
         content:

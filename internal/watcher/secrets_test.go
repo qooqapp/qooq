@@ -18,7 +18,7 @@ func secretWatcher(t *testing.T, allowProcessEnv bool) *Watcher {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&Target{}, &Stack{}, &Secret{}); err != nil {
+	if err := db.AutoMigrate(&Target{}, &Stack{}, &Secret{}, &DeployHistory{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return &Watcher{

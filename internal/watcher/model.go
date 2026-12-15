@@ -114,6 +114,12 @@ type Target struct {
 	// and without it a correction would sit unapplied until something
 	// unrelated was pushed. Cleared by the build it caused.
 	ForceRebuild bool `json:"-"`
+	// BuildTrigger and BuildActor say what asked for the pending build and
+	// who (a display name a caller passed, or empty): one of the trigger
+	// values in history.go. Set together with ForceRebuild (forceRebuild),
+	// or by an upload; cleared with it. The deploy history row reads them.
+	BuildTrigger string `gorm:"not null;default:''" json:"-"`
+	BuildActor   string `gorm:"not null;default:''" json:"-"`
 
 	// GeneratedManifest holds the qooq.yaml the watcher generated for a repo
 	// that has none (see detect.go). It is written once, on the first build
@@ -285,6 +291,10 @@ type Target struct {
 	// own repository, see Stack.sourceTarget) fetches for. Unexported, so
 	// neither gorm nor JSON sees it; empty means "namespaceOf(DeploySpec)".
 	sourceNamespace string
+
+	// attempt is the deploy in progress on this in-memory copy, from
+	// setBuilding to its outcome (history.go). Unexported: not a column.
+	attempt *deployAttempt
 }
 
 // Build status values for LastBuildStatus.

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -93,7 +94,11 @@ var errDeployInProgress = errors.New("a deploy is in progress; try again when it
 // It is qooqd's rollback, so a second one goes forward again. The target is
 // not touched: its last commit is still the newer one, so polling sees nothing
 // new and the rollback stays until the next push or an explicit deploy.
-func (w *Watcher) rollbackComponentFor(ctx context.Context, t *Target) error {
+//
+// It is a deploy all the same, so it goes into the deploy history (trigger
+// "rollback", by actor) — the one record of it anywhere. Refusals (nothing to
+// go back to) are not deploys and are not recorded.
+func (w *Watcher) rollbackComponentFor(ctx context.Context, t *Target, actor string) error {
 	comp, err := w.componentFor(ctx, t)
 	if err != nil {
 		return err
@@ -104,12 +109,24 @@ func (w *Watcher) rollbackComponentFor(ctx context.Context, t *Target) error {
 	if comp.PreviousImage == "" || comp.PreviousImage == comp.Image {
 		return errNothingToRollBack
 	}
-	if _, err := w.client.RollbackComponent(ctx, comp.ID); err != nil {
-		if client.IsConflict(err) {
-			return errNothingToRollBack
-		}
-		return fmt.Errorf("roll back component: %w", err)
+	started := time.Now()
+	_, err = w.client.RollbackComponent(ctx, comp.ID)
+	if err != nil && client.IsConflict(err) {
+		return errNothingToRollBack
 	}
+	// A row of its own, built from the target as it is: a rollback starts no
+	// build, so the generation stays the one rolled back from, and the target
+	// row itself is not touched (see above).
+	row := *t
+	row.attempt = &deployAttempt{trigger: triggerRollback, actor: actor, imageRef: comp.PreviousImage}
+	row.LastBuildRevision = versionOf(comp.PreviousImage)
+	row.BuildStartedAt = started
+	if err != nil {
+		err = fmt.Errorf("roll back component: %w", err)
+		w.recordDeploy(&row, BuildStatusFailed, maskTargetCredentials(err.Error(), t))
+		return err
+	}
+	w.recordDeploy(&row, BuildStatusSuccess, "")
 	return nil
 }
 

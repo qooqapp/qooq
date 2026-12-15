@@ -444,7 +444,7 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 	m.log.Info("Starting " + ModuleName)
 
 	m.db = m.Params().Database.GetDB()
-	if err := m.db.AutoMigrate(&Target{}, &Stack{}, &Secret{}); err != nil {
+	if err := m.db.AutoMigrate(&Target{}, &Stack{}, &Secret{}, &DeployHistory{}); err != nil {
 		return fmt.Errorf("watcher: automigrate: %w", err)
 	}
 	// Upload targets created before createTarget cleared it carry the column

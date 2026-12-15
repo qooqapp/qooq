@@ -260,13 +260,15 @@ func versionOf(ref string) string {
 func (w *Watcher) markRejected(t *Target, headHash string) {
 	t.RejectedCommit = headHash
 	t.ForceRebuild = false
+	updates := map[string]any{
+		"rejected_commit": headHash,
+		"force_rebuild":   false,
+	}
+	clearTrigger(t, updates)
 	if w.db == nil {
 		return
 	}
-	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(map[string]any{
-		"rejected_commit": headHash,
-		"force_rebuild":   false,
-	}).Error; err != nil {
+	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(updates).Error; err != nil {
 		w.log.Warn("failed to record rejected commit", zap.String("target", t.Name), zap.Error(err))
 	}
 }

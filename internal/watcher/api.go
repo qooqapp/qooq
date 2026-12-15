@@ -112,6 +112,7 @@ func (w *Watcher) registerRoutes(r *gin.Engine) {
 	r.POST("/v1/targets/:name/deploy", chain(w.handleDeployTarget)...)
 	r.GET("/v1/targets/:name/manifest", chain(w.handleGetManifest)...)
 	r.GET("/v1/targets/:name/build-log", chain(w.handleGetBuildLog)...)
+	r.GET("/v1/targets/:name/deploys", chain(w.handleListDeploys)...)
 	r.GET("/v1/targets/:name/logs", chain(w.handleAppLogs)...)
 	r.GET("/v1/usage/disk", chain(w.handleDiskUsage)...)
 	r.GET("/v1/usage/components", chain(w.handleComponentUsage)...)
@@ -470,7 +471,9 @@ func (w *Watcher) handleDeleteTarget(c *gin.Context) {
 			return
 		}
 	}
-	if err := deleteTargetByName(w.db, c.Param("name")); err != nil {
+	// Its history goes with it, in the same transaction: a target created
+	// later under the same name is a different project.
+	if err := deleteTargetWithHistory(w.db, c.Param("name")); err != nil {
 		if errors.Is(err, ErrTargetNotFound) {
 			respondErr(c, http.StatusNotFound, err)
 			return
@@ -514,7 +517,10 @@ func (w *Watcher) handleRollbackTarget(c *gin.Context) {
 		return
 	}
 	defer unlock()
-	w.lifecycleAction(c, (*Watcher).rollbackComponentFor)
+	actor := actorFrom(c)
+	w.lifecycleAction(c, func(w *Watcher, ctx context.Context, t *Target) error {
+		return w.rollbackComponentFor(ctx, t, actor)
+	})
 }
 
 // lifecycleAction is the shared shape of stop and start: find the target, do
@@ -653,7 +659,12 @@ func (w *Watcher) handleDeployTarget(c *gin.Context) {
 	// --wait, wait-and-verify) sees it, and `-o json` does not keep describing
 	// the previous version. The image ref stands in for the revision until the
 	// digest is known below.
-	w.setBuilding(t, req.Image)
+	actor := actorFrom(c)
+	if actor == "" {
+		actor = sanitizeActor(req.Actor)
+	}
+	w.setBuildingAs(t, req.Image, triggerImage, actor)
+	noteImage(t, req.Image)
 
 	// Registry credentials only apply to "image" mode (AuthCredential in
 	// "source" mode is a git token/SSH key, not a registry username:password
@@ -743,7 +754,7 @@ func (w *Watcher) handleTriggerTarget(c *gin.Context) {
 			respondErr(c, http.StatusNotFound, err)
 			return
 		}
-		if err := w.db.Model(t).Update("force_rebuild", true).Error; err != nil {
+		if err := w.db.Model(t).Updates(forceRebuild(map[string]any{}, triggerForce, actorFrom(c))).Error; err != nil {
 			respondErr(c, http.StatusInternalServerError, err)
 			return
 		}
@@ -917,10 +928,9 @@ func (w *Watcher) handleSetInputs(c *gin.Context) {
 		return
 	}
 
-	if err := w.db.Model(t).Updates(map[string]any{
-		"input_values":  encoded,
-		"force_rebuild": true,
-	}).Error; err != nil {
+	if err := w.db.Model(t).Updates(forceRebuild(map[string]any{
+		"input_values": encoded,
+	}, triggerInputs, "")).Error; err != nil {
 		respondErr(c, http.StatusInternalServerError, err)
 		return
 	}
@@ -969,10 +979,9 @@ func (w *Watcher) handlePutManifest(c *gin.Context) {
 	// Rebuild without waiting for a commit: the point of editing this is to
 	// fix a deploy that is wrong now, and requiring an unrelated push first
 	// would make the correction loop useless.
-	if err := w.db.Model(t).Updates(map[string]any{
+	if err := w.db.Model(t).Updates(forceRebuild(map[string]any{
 		"generated_manifest": string(body),
-		"force_rebuild":      true,
-	}).Error; err != nil {
+	}, triggerManifest, "")).Error; err != nil {
 		respondErr(c, http.StatusInternalServerError, err)
 		return
 	}

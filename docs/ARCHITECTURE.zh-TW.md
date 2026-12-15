@@ -314,6 +314,7 @@ flowchart TD
 | 注入的檔案（`run.files`） | `mounts.dir/…/<sha7>/` | 按 commit 版本化，留最新 2 份 |
 | 上傳的原始碼（`deploy_mode: upload`） | watcher 的 `uploads.dir/<target>/` | 每個 target 留最近 2 份 |
 | 最近一次建置輸出 | `Target.LastBuildLog` | 只存最近一次，`GET /v1/targets/{name}/build-log` |
+| 部署紀錄 | watcher 的 `deploy_history` 表 | 每次部署或回滾結束寫一筆，每個 target 留最新 50 筆；刪 target 時一起刪。`GET /v1/targets/{name}/deploys` |
 | process 實例狀態 | `<proc-dir>/<id>/meta.json` + stdout/stderr.log | log 上限 10MB |
 | build artifact | watcher 的 `artifacts/<ns-comp>/<sha7>/` | 保留 current + previous |
 | 排程備份 | qooqd `-backup-dir`／watcher `backup.dir` | `pkg/blobstore` 是它的落點介面 |

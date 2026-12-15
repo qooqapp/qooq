@@ -282,11 +282,15 @@ func (w *Watcher) fetchSource(t *Target) (dir, revision string, cleanup func(), 
 			return "", "", nil, err
 		}
 	} else {
-		revision, err = cloneBranch(t, dir, w.gitAuth())
+		var commit clonedCommit
+		commit, err = cloneBranchCommit(t, dir, w.gitAuth())
 		if err != nil {
 			cleanup()
 			return "", "", nil, fmt.Errorf("clone: %w", err)
 		}
+		revision = commit.hash
+		a := attemptOf(t)
+		a.commitMessage, a.commitAuthor = commit.message, commit.author
 	}
 
 	// Every source, whatever its kind, is checked the same way before any
@@ -519,6 +523,7 @@ func (w *Watcher) runPipeline(ctx context.Context, t *Target) error {
 	if err != nil {
 		return err
 	}
+	noteImage(t, deployRef)
 
 	// Capture the pre-upgrade commit *before* recordSuccess overwrites
 	// t.LastCommit, so pruneOldImages knows exactly which tag was "previous"
@@ -799,7 +804,7 @@ func (w *Watcher) recordSuccess(t *Target, headHash string) error {
 	t.LastBuildError = ""
 	t.LastBuildAt = now
 	t.ForceRebuild = false
-	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(map[string]any{
+	updates := map[string]any{
 		"last_commit":       t.LastCommit,
 		"rejected_commit":   "",
 		"last_build_status": t.LastBuildStatus,
@@ -807,9 +812,12 @@ func (w *Watcher) recordSuccess(t *Target, headHash string) error {
 		"last_build_at":     t.LastBuildAt,
 		"force_rebuild":     false,
 		"topology":          t.Topology,
-	}).Error; err != nil {
+	}
+	clearTrigger(t, updates)
+	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(updates).Error; err != nil {
 		return err
 	}
+	w.recordDeploy(t, BuildStatusSuccess, "")
 	// A target that just built is no longer the broken one the give-up
 	// mechanism exists to stop.
 	if t.StackName == "" {
@@ -945,6 +953,9 @@ func (w *Watcher) runProcessPipeline(ctx context.Context, t *Target, dir, headHa
 	if err != nil {
 		return err
 	}
+	// Not destPath: a host path is not something to show a project's owner.
+	// The version directory names the artifact just as well.
+	noteImage(t, artifactDirName(namespaceOf(t), t.ComponentName)+"/"+shortSHA(headHash))
 
 	comp, err := w.client.Upsert(ctx, req)
 	if err != nil {
@@ -1237,6 +1248,15 @@ func parseDeploySpec(raw string) (deploySpecFields, error) {
 // and is worse than no error at all because it is specific and wrong. The
 // error belongs to a finished attempt; starting another one retires it.
 func (w *Watcher) setBuilding(t *Target, revision string) {
+	trigger, actor := pendingTrigger(t)
+	w.setBuildingAs(t, revision, trigger, actor)
+}
+
+// setBuildingAs is setBuilding with the trigger and actor of this attempt
+// stated by the caller (a request that deploys synchronously) instead of
+// read from the pending trigger.
+func (w *Watcher) setBuildingAs(t *Target, revision, trigger, actor string) {
+	t.attempt = &deployAttempt{trigger: trigger, actor: actor}
 	t.LastBuildStatus = BuildStatusBuilding
 	t.LastBuildError = ""
 	t.LastBuildRevision = revision
@@ -1335,6 +1355,11 @@ func (w *Watcher) recordDeclaredInputs(t *Target, inputs map[string]manifestInpu
 func (w *Watcher) recordFailure(t *Target, cause error) {
 	msg := collapseRepeatedPrefix(maskTargetCredentials(cause.Error(), t)) // guarded by a round trip, as above
 	now := time.Now()
+	// Only an attempt this process started (setBuilding) goes into the
+	// history. A failed check of the remote does not, and neither does a
+	// row that merely says "building": that can be a build that died with an
+	// earlier process, or one another watcher is running.
+	attempted := t.attempt != nil
 	t.LastBuildStatus = BuildStatusFailed
 	t.LastBuildError = msg
 	t.LastBuildAt = now
@@ -1344,6 +1369,9 @@ func (w *Watcher) recordFailure(t *Target, cause error) {
 		"last_build_at":     now,
 	}).Error; err != nil {
 		w.log.Warn("failed to persist failure", zap.String("target", t.Name), zap.Error(err))
+	}
+	if attempted {
+		w.recordDeploy(t, BuildStatusFailed, msg)
 	}
 
 	// Stack-owned targets are counted and paused by the stack layer, which

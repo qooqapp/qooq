@@ -83,10 +83,9 @@ func (w *Watcher) setTargetBranch(name, branch string) (t *Target, changed bool,
 		return t, false, nil
 	}
 
-	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(map[string]any{
-		"branch":        branch,
-		"force_rebuild": true,
-	}).Error; err != nil {
+	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).Updates(forceRebuild(map[string]any{
+		"branch": branch,
+	}, triggerBranch, "")).Error; err != nil {
 		return nil, false, err
 	}
 	// triggerNow also lifts a give-up pause (buildgiveup.go): switching to a

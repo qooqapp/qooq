@@ -25,7 +25,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 		t.Fatalf("db handle: %v", err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&Target{}, &Stack{}); err != nil {
+	if err := db.AutoMigrate(&Target{}, &Stack{}, &DeployHistory{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })

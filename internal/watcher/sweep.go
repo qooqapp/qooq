@@ -177,6 +177,12 @@ func (w *Watcher) recordTargetPanic(name string, r any, stack []byte) {
 		// "vanished before processing" case.
 		return
 	}
+	// The panic interrupted a build this process started (it holds the
+	// target's lock and claim), so the re-read row's "building" is ours: give
+	// recordFailure the attempt the panic took with it.
+	if t.LastBuildStatus == BuildStatusBuilding {
+		attemptOf(t)
+	}
 	w.recordFailure(t, fmt.Errorf("internal error: panic recovered: %v", r))
 }
 
