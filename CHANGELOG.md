@@ -3,7 +3,7 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
-## Unreleased
+## v0.8.3 — 2026-12-16
 
 - A `qooq.yaml` without a `build:` section is now built the way qooq detects, the same as a project with no
   `qooq.yaml` at all. Before, a `qooq.yaml` that only added `services:` (a database) or `inputs:` fell back to
