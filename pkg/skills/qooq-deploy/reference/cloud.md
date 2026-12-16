@@ -14,9 +14,9 @@ The steps all go through `~/.claude/skills/qooq-deploy/scripts/cloud-deploy.sh`;
 are `0` ok, `1` failed, `2` needs the user's input, `3` stop and ask the user (or have them
 do something).
 
-1. **Config.** Detect and write `qooq.yaml` exactly as in the local **Steps** section's
-   2, 3 and 5-A above (container port, `auto:` host port, `inputs:` for values only the
-   user knows; never commit a `.env`). Run `qooq manifest validate qooq.yaml`.
+1. **Config.** Detect and write `qooq.yaml` exactly as in SKILL.md's **Steps** 2, 3 and 5
+   (container port, `auto:` host port, `inputs:` for values only the user knows; never
+   commit a `.env`). Run `qooq manifest validate qooq.yaml`.
 2. **Pick the way in.** `cloud-deploy.sh remote <project-dir>` first (read-only).
    - `REMOTE=github` → the project already lives on GitHub; use the GitHub path
      (steps 3-6) unless the user asked for an upload.

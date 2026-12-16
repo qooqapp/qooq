@@ -3,9 +3,14 @@
 # address that can be handed to the user.
 #
 # Usage: wait-and-verify.sh <component-name> [--target <watcher target>] [--path <path>]
-#                            [--trigger [--force]]
-#   --target   in GitOps mode, wait for the build first (and print why it failed)
-#   --path     the path to curl, default /
+#                            [--trigger [--force]] [--expect <codes>]
+#   --target   wait for the target's build first (and print why it failed, or
+#              which inputs are missing). After `qooq deploy .` it is not needed
+#              for the check itself: that command already waited for the build.
+#   --path     the path to request, default /
+#   --expect   extra HTTP statuses that also count as "it answers", comma-separated
+#              (e.g. 401,403 for an API that requires auth on every route). Opt-in
+#              only: without it, anything but a 2xx is a failure.
 #   --trigger  trigger the build from here instead of before calling this
 #   --force    with --trigger: rebuild even if the remote has not changed
 #
@@ -20,9 +25,11 @@
 # rebuilt: the script prints NOTHING_TO_BUILD within one sweep and goes on to
 # verify the version that is running (exit 0 if it answers).
 #
-# Output: status lines, then ENDPOINT_LAN / ENDPOINT_LOCAL / BODY.
-# Exit code: 0 = component Running and the endpoint answered; 1 = failed (a FAIL: line,
-#            and the container's last output when it has any);
+# Output: status lines, then ENDPOINT_LAN / ENDPOINT_LOCAL / BODY. ENDPOINT_LAN is
+# empty (with a NOTE) when no reported address is reachable from other devices.
+# Exit code: 0 = component Running and the endpoint answered with a 2xx (after
+#            following redirects); 1 = failed (a FAIL: line, and the container's
+#            last output when it has any) -- any other HTTP status is a failure;
 #            2 = blocked on missing inputs (a question, not a failure).
 
 set -uo pipefail
@@ -32,12 +39,14 @@ TARGET=""
 VERIFY_PATH="/"
 DO_TRIGGER=""
 FORCE=""
+EXPECT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --target)  TARGET="$2"; shift 2 ;;
     --path)    VERIFY_PATH="$2"; shift 2 ;;
     --trigger) DO_TRIGGER=1; shift ;;
     --force)   FORCE=1; shift ;;
+    --expect)  EXPECT="${2:-}"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -376,21 +385,46 @@ echo "PHASE: Running"
 # guess the LAN IP. Only the daemon knows where the container is actually bound and
 # what this machine's outward address is.
 fetch qooqd "$ADDR/v1/components"
-read -r HOSTPORT ENDPOINT <<EOF
+# Split the reported endpoints by who can open them. Only an address another
+# device can reach is a LAN address: a LAN or public IP, a nip.io/sslip.io name
+# carrying a non-loopback IP, or a real domain. `<name>.localhost` (what ingress
+# reports first) and 127.0.0.1 resolve on this machine only -- telling the user
+# their phone can open one of those is a promise that breaks on the first try.
+# Prints: host_port, lan endpoint, local endpoint ("-" for none).
+read -r HOSTPORT LAN_EP LOCAL_EP <<EOF
 $(printf '%s' "$RESP" | /usr/bin/python3 -c '
-import json,sys
+import json,sys,re,ipaddress
+from urllib.parse import urlsplit
+def ip_ok(v):
+    try: a=ipaddress.ip_address(v)
+    except ValueError: return None
+    return not (a.is_loopback or a.is_unspecified or a.is_link_local)
+def reachable(url):
+    h=(urlsplit(url).hostname or "").lower().rstrip(".")
+    if not h or h=="localhost" or h.endswith(".localhost"): return False
+    r=ip_ok(h)
+    if r is not None: return r
+    m=re.search(r"(\d{1,3}(?:[.-]\d{1,3}){3})\.(?:nip\.io|sslip\.io)$",h)
+    if m: return bool(ip_ok(m.group(1).replace("-",".")))
+    if h.endswith(".nip.io") or h.endswith(".sslip.io") or h in ("nip.io","sslip.io"): return False
+    return "." in h
 for c in json.load(sys.stdin):
     if c.get("name")!=sys.argv[1]: continue
     port=""
     for p in (c.get("ports") or []):
         if p.get("host_port"): port=str(p["host_port"]); break
     eps=c.get("endpoints") or []
-    print(port, eps[0] if eps else "")
+    lan=next((e for e in eps if reachable(e)),"")
+    loc=next((e for e in eps if not reachable(e)),"")
+    print(port or "-", lan or "-", loc or "-")
     break
 ' "$NAME" 2>/dev/null)
 EOF
+[ "$HOSTPORT" = - ] && HOSTPORT=""
+[ "$LAN_EP" = - ] && LAN_EP=""
+[ "$LOCAL_EP" = - ] && LOCAL_EP=""
 
-if [ -z "$HOSTPORT" ]; then
+if [ -z "$HOSTPORT" ] && [ -z "$LAN_EP" ] && [ -z "$LOCAL_EP" ]; then
   echo "NOTE: this component publishes no port (a background service). It is running."
   echo "ENDPOINT_LAN="
   echo "ENDPOINT_LOCAL="
@@ -398,19 +432,31 @@ if [ -z "$HOSTPORT" ]; then
   exit 0
 fi
 
-# Older qooqd versions do not report endpoints; fall back to the local address, as before.
-[ -z "$ENDPOINT" ] && ENDPOINT="http://127.0.0.1:$HOSTPORT"
+LOCAL_URL="$LOCAL_EP"
+[ -n "$HOSTPORT" ] && LOCAL_URL="http://127.0.0.1:$HOSTPORT"
+# Probe the address that will be handed out: the LAN one when there is one.
+# Older qooqd versions report no endpoints at all; the local address it is.
+ENDPOINT="${LAN_EP:-${LOCAL_EP:-$LOCAL_URL}}"
 
 # --- probe for real, against the address the daemon reported, not localhost ---
 # What has to be verified is that the URL reported to the user actually works.
 # 127.0.0.1 would pass and prove nothing about the phone on the same network,
 # which is what the user is going to try.
-BODY=$(curl -s -m 8 "$ENDPOINT$VERIFY_PATH" 2>&1)
-CODE=$(curl -s -m 8 -o /dev/null -w '%{http_code}' "$ENDPOINT$VERIFY_PATH" 2>/dev/null)
+# One request, so the body and the status describe the same answer. Redirects
+# are followed (a / that sends the browser to /login is a page that works);
+# the status checked is the final one.
+OUT=$(curl -sL --max-redirs 5 -m 8 -w '\n%{http_code}' "$ENDPOINT$VERIFY_PATH" 2>/dev/null)
+CODE="${OUT##*$'\n'}"
+BODY="${OUT%$'\n'*}"
+[ "$OUT" = "$CODE" ] && BODY=""
+case "$CODE" in [0-9][0-9][0-9]) ;; *) CODE=000 ;; esac
 
 echo "HTTP: $CODE"
-echo "ENDPOINT_LAN=$ENDPOINT"
-echo "ENDPOINT_LOCAL=http://127.0.0.1:$HOSTPORT"
+echo "ENDPOINT_LAN=$LAN_EP"
+if [ -z "$LAN_EP" ]; then
+  echo "NOTE: no address other devices can reach was reported (only ${ENDPOINT}, which resolves on this machine only): report it as local-only"
+fi
+echo "ENDPOINT_LOCAL=$LOCAL_URL"
 echo "BODY=${BODY:0:400}"
 
 # Running a moment ago is not running now: a process that dies on its first
@@ -420,13 +466,28 @@ echo "BODY=${BODY:0:400}"
 component_state "$NAME"
 read -r phase_after _ <<<"$COMPONENT_STATE"
 
-# 000 (nothing answered) and 5xx (the app answered with its own error) are
-# failures. 4xx stays a note: the service is up and that path has nothing on
-# it, which only the caller can judge.
-if [ "$CODE" = "000" ] || [ "${CODE:0:1}" = 5 ] || [ "${phase_after:-}" != Running ]; then
+# Only a 2xx passes. 000 is nothing answering, 5xx the app's own error, and a
+# 4xx means the URL about to be handed to the user does not show what it
+# should: reporting "deployed" next to a 404 is the failure this script exists
+# to prevent. A wrong --path fails too, on purpose -- the caller picks a path
+# the app really serves.
+# --expect adds codes the caller confirmed from the code are the app's normal
+# answer (an auth-only API). 000 never counts: nothing answered.
+CODE_OK=""
+[ "${CODE:0:1}" = 2 ] && CODE_OK=1
+if [ -z "$CODE_OK" ] && [ -n "$EXPECT" ] && [ "$CODE" != 000 ]; then
+  case ",${EXPECT// /}," in *",${CODE},"*) CODE_OK=1; echo "NOTE: HTTP ${CODE} accepted (--expect ${EXPECT})" ;; esac
+fi
+if [ -z "$CODE_OK" ] || [ "${phase_after:-}" != Running ]; then
   if [ "$CODE" = "000" ]; then
     echo "FAIL: nothing answered at ${ENDPOINT}${VERIFY_PATH}"
-  elif [ "${CODE:0:1}" = 5 ]; then
+  elif [ -n "$CODE_OK" ]; then
+    :
+  elif [ "$CODE" = 401 ] || [ "$CODE" = 403 ]; then
+    echo "FAIL: HTTP ${CODE} at ${ENDPOINT}${VERIFY_PATH} -- the app answers but requires auth there (pick a public path; only if the code shows every route needs auth, re-run with --expect ${CODE})"
+  elif [ "${CODE:0:1}" = 4 ]; then
+    echo "FAIL: HTTP ${CODE} at ${ENDPOINT}${VERIFY_PATH} -- the service is up, but that path is not served (wrong --path, or the app is not serving what was expected)"
+  else
     echo "FAIL: the app answered HTTP ${CODE} at ${ENDPOINT}${VERIFY_PATH}"
   fi
   if [ "${phase_after:-}" != Running ]; then
@@ -435,5 +496,4 @@ if [ "$CODE" = "000" ] || [ "${CODE:0:1}" = 5 ] || [ "${phase_after:-}" != Runni
   crash_log
   exit 1
 fi
-case "$CODE" in 4??) echo "NOTE: HTTP ${CODE} -- the service is up, but ${VERIFY_PATH} has nothing on it" ;; esac
 exit 0

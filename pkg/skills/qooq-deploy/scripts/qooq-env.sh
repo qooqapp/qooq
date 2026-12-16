@@ -4,7 +4,7 @@
 # left alone.
 #
 # Usage: qooq-env.sh [--no-watcher]
-#   --no-watcher   only qooqd is needed (one-shot build mode does not use the watcher)
+#   --no-watcher   only qooqd (`qooq deploy .` and GitOps both need the watcher, so the skill never passes this)
 #
 # Output: one line per check, "OK/STARTED/BUILT/INSTALLED/FAIL: detail", then
 # READY or BLOCKED. Exit code: 0 = ready, 1 = blocked by something it cannot fix
@@ -23,7 +23,24 @@ fail() { echo "FAIL: $1"; echo BLOCKED; exit 1; }
 mkdir -p "$QOOQ_HOME" || fail "could not create $QOOQ_HOME"
 
 # --- docker ---
-if ! docker info >/dev/null 2>&1; then
+if ! command -v docker >/dev/null 2>&1; then
+  if [ "$(uname -s)" = "Linux" ]; then
+    fail "docker is not installed. The user runs: curl -fsSL https://get.docker.com | sh, then sudo usermod -aG docker \$USER and logs out and back in — this step cannot be automated"
+  fi
+  fail "docker is not installed. The user installs Docker Desktop or OrbStack, opens it, and retries — this step cannot be automated"
+fi
+if ! docker_out=$(docker info 2>&1); then
+  if [ "$(uname -s)" = "Linux" ]; then
+    case "$docker_out" in
+      *"permission denied"*)
+        fail "docker is running but this user may not use it. The user runs: sudo usermod -aG docker \$USER, then logs out and back in — this step cannot be automated" ;;
+      *)
+        if command -v systemctl >/dev/null 2>&1; then
+          fail "docker is not running. The user runs: sudo systemctl start docker, then retry — this step cannot be automated"
+        fi
+        fail "docker is not running. The user starts the docker service (sudo service docker start, or however this system starts services), then retry — this step cannot be automated" ;;
+    esac
+  fi
   fail "docker is not running. Start Docker Desktop / OrbStack and retry — this step cannot be automated"
 fi
 echo "OK: docker is available"
@@ -95,3 +112,7 @@ echo "$out" | grep -E '^(started|already running)' \
   | sed -E 's/^already running +/OK: already running /; s/^started +/STARTED: /; s/ +/ /g'
 
 echo READY
+# The resolved CLI as KEY=VALUE: the agent's next commands run in fresh shells
+# where this script's QOOQ_CLI no longer exists, and an unset $QOOQ_CLI turns
+# "$QOOQ_CLI watch add" into "watch: command not found".
+echo "QOOQ_CLI=$QOOQ_CLI"

@@ -58,8 +58,8 @@ component runs normally.
 
 > [!NOTE]
 > `health.port` takes a port that appears in `run.ports`. With `ports: ["auto:8080"]` that is
-> the **container** port (`8080`) — qooq probes whichever host port it assigned. This holds in
-> both modes: one-shot mode reads the same `qooq.yaml`.
+> the **container** port (`8080`) — qooq probes whichever host port it assigned. This holds
+> however it is deployed: `qooq deploy .`, GitOps and qooq Cloud all read the same `qooq.yaml`.
 
 ## Two things that bite with the go template
 
@@ -117,7 +117,7 @@ When you spot these, put them in qooq.yaml rather than letting the user discover
 | Seen in the project | Write this |
 |---|---|
 | `config.toml` / `config.yaml` / `config/*.toml` (read from the cwd) | `run.files: - "./config.toml:/app/config.toml"` |
-| `.env.example` / `.env.production.example` | tell the user to create the real `.env` and point `run.env_file` at it (**do not** commit secrets) |
+| `.env.example` / `.env.production.example` | `.env*` files are never uploaded or committed, so `run.env_file` cannot point at one: store the real values with `qooq secret import .env` and reference `${secret.NAME}` in `run.env`; values nobody has yet become `inputs:` |
 | a directory the app writes to (sqlite `data.db`, `uploads/`, `storage/`) | `run.volumes: - "appdata:/app/data"`, otherwise every redeploy resets the data. **Then check the volume actually covers where the app writes** — see below |
 | needs a DB (`postgres`/`mysql` connection settings, gorm/prisma/sqlalchemy) | `services: {db: {type: postgres}}`, then point the app's connection settings at `${service.db.*}` |
 | the code reads an environment variable that `.env.example` gives no value for (keys, third-party credentials) | `inputs: {NAME: {description: ..., required: true, secret: true}}` plus `run.env` using `${input.NAME}` |

@@ -62,8 +62,14 @@ When several projects form one system, describe them in a **stack**: one
 
 The stack manifest lives **outside** every project — the projects' own `qooq.yaml` files are
 not edited to join one, which is what lets the same repo be deployed into two different
-stacks. It has to live in a git repository of its own, so on a local machine give it the
-same treatment as any project: a bare repo the watcher can poll.
+stacks. It has to live in a git repository of its own, so on a local machine it gets the
+GitOps treatment (SKILL.md, "Upgrading to GitOps"): a bare repo the watcher can poll.
+
+**A stack is git all the way down.** Each `repo:` project is cloned from git too, so
+`qooq deploy .` (an upload) cannot be part of a stack — the watcher refuses an upload
+project there. Give every project its own bare repo with `gitops-setup.sh <project-dir>
+<project-name>` (no `watch add`: the stack owns its projects) and point `repo:` at the
+`BARE=` path it prints.
 
 ```yaml
 # qooq.stack.yaml
