@@ -125,6 +125,20 @@
                   ]
                 }
               ]
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app is served at this address (qooq).\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
             }
           ]
         }
@@ -274,6 +288,20 @@ ports [{"ContainerPort":80,"HostPort":80,"Protocol":"","HostIP":"0.0.0.0","AutoH
                   ]
                 }
               ]
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app is served at this address (qooq).\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
             }
           ]
         }
@@ -413,6 +441,20 @@ ports [{"ContainerPort":18080,"HostPort":18080,"Protocol":"","HostIP":"0.0.0.0",
                     "front.shop.192.168.1.50.nip.io",
                     "shop.example.com"
                   ]
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app is served at this address (qooq).\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
                 }
               ]
             }

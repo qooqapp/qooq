@@ -56,6 +56,13 @@ const notFoundPage = `<!doctype html>
 </body></html>
 `
 
+// appDownBody answers a hostname whose component exists but is not running.
+// It names nothing about the node: no container, path or address.
+const appDownBody = "This app is not running right now (qooq).\nCheck: qooq component ls / qooq watch get <name>\n"
+
+// unknownHostBody answers a hostname no component is routed on.
+const unknownHostBody = "No app is served at this address (qooq).\n"
+
 // dedupeSorted sorts names and drops repeats.
 func dedupeSorted(names []string) []string {
 	sort.Strings(names)

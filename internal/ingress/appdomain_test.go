@@ -330,10 +330,12 @@ func TestDesiredConfigAppDomain(t *testing.T) {
 			cfg:  func(c Config) Config { return c },
 			check: func(t *testing.T, c map[string]any, body string) {
 				routes, _ := dig(c, "apps", "http", "servers", "qooq", "routes").([]any)
-				last := routes[len(routes)-1]
+				// The wildcard comes after every real route; only the
+				// hostless catch-all for unknown names follows it.
+				last := routes[len(routes)-2]
 				match, _ := dig(last, "match").([]any)
-				if !reflect.DeepEqual(toStrings(dig(match[0], "host")), []string{"*.apps.example.net"}) {
-					t.Fatalf("last route should be the wildcard: %v", last)
+				if len(match) == 0 || !reflect.DeepEqual(toStrings(dig(match[0], "host")), []string{"*.apps.example.net"}) {
+					t.Fatalf("second-to-last route should be the wildcard: %v", last)
 				}
 				handle, _ := dig(last, "handle").([]any)
 				h := handle[0]
@@ -354,7 +356,7 @@ func TestDesiredConfigAppDomain(t *testing.T) {
 				var found any
 				for _, r := range routes {
 					match, _ := dig(r, "match").([]any)
-					if reflect.DeepEqual(toStrings(dig(match[0], "host")), []string{"apps.example.net"}) {
+					if len(match) > 0 && reflect.DeepEqual(toStrings(dig(match[0], "host")), []string{"apps.example.net"}) {
 						found = r
 					}
 				}

@@ -497,6 +497,11 @@ type route struct {
 	stripPath bool
 	// tls requests a certificate for this route's public hostnames.
 	tls bool
+	// down marks a component qooq knows about that is not running. Its
+	// hostnames keep a route that answers 503 instead of proxying: dropping
+	// the route let the request fall through to Caddy's default, an empty
+	// 200, which reads as a working deploy to anything checking the status.
+	down bool
 }
 
 // routes derives every component's route, sorted, along with the components
@@ -514,7 +519,10 @@ func (m *Manager) routes(comps []*core.Component) ([]route, []*core.Component) {
 			continue
 		}
 		routes = append(routes, r)
-		routed = append(routed, c)
+		if !r.down {
+			// Only a running container is worth connecting the proxy to.
+			routed = append(routed, c)
+		}
 	}
 	// Deterministic order: the config is hashed to decide whether to reload,
 	// and map/list ordering wobble would otherwise reload on every tick.
@@ -542,15 +550,17 @@ func (m *Manager) routeFor(c *core.Component) (route, bool) {
 // routeWith derives a component's route on the hostnames it was assigned, or
 // reports that it has none.
 //
-// A component is routable when it is running and exposes at least one port.
-// The first port wins when there are several: manifest order is deterministic,
-// and choosing between them properly needs the ingress: block that v1 does not
-// have. The proxy itself is skipped.
+// A component is routable when it exposes at least one port. One that is not
+// running gets a route all the same, marked down, so its hostnames answer 503
+// rather than nothing. The first port wins when there are several: manifest
+// order is deterministic, and choosing between them properly needs the
+// ingress: block that v1 does not have. The proxy and removed components are
+// skipped.
 func (m *Manager) routeWith(c *core.Component, hosts []string) (route, bool) {
 	if isProxy(c) {
 		return route{}, false
 	}
-	if c.Status.Phase != runtime.PhaseRunning {
+	if c.Status.Phase == runtime.PhaseRemoved {
 		return route{}, false
 	}
 	// Turned off for this component: a database qooq starts for an app is
@@ -604,6 +614,7 @@ func (m *Manager) routeWith(c *core.Component, hosts []string) (route, bool) {
 		path:      ing.Path,
 		stripPath: ing.StripPath,
 		tls:       tls,
+		down:      c.Status.Phase != runtime.PhaseRunning,
 	}, true
 }
 
@@ -637,7 +648,18 @@ func (m *Manager) desiredConfig(routes []route) map[string]any {
 			match["path"] = []string{r.path, r.path + "/*"}
 		}
 		handlers := []map[string]any{}
-		if r.stripPath {
+		switch {
+		case r.down:
+			handlers = append(handlers, map[string]any{
+				"handler":     "static_response",
+				"status_code": 503,
+				"headers": map[string][]string{
+					"Content-Type":  {"text/plain; charset=utf-8"},
+					"Cache-Control": {"no-store"},
+				},
+				"body": appDownBody,
+			})
+		case r.stripPath:
 			// strip_path_prefix is what "mount this app under /api" means for
 			// an app that serves from its own root: it never sees the prefix.
 			handlers = append(handlers, map[string]any{
@@ -645,10 +667,12 @@ func (m *Manager) desiredConfig(routes []route) map[string]any {
 				"strip_path_prefix": r.path,
 			})
 		}
-		handlers = append(handlers, map[string]any{
-			"handler":   "reverse_proxy",
-			"upstreams": []map[string]any{{"dial": r.upstream}},
-		})
+		if !r.down {
+			handlers = append(handlers, map[string]any{
+				"handler":   "reverse_proxy",
+				"upstreams": []map[string]any{{"dial": r.upstream}},
+			})
+		}
 		caddyRoutes = append(caddyRoutes, map[string]any{
 			"match":  []map[string]any{match},
 			"handle": handlers,
@@ -715,6 +739,19 @@ func (m *Manager) desiredConfig(routes []route) map[string]any {
 			})
 		}
 	}
+
+	// Everything else: a hostname qooq does not route at all. Without this
+	// Caddy answers an unmatched request with an empty 200. No host matcher,
+	// so it contributes no name to certificate management, and Caddy still
+	// inserts its HTTP->HTTPS redirects for known names ahead of it.
+	caddyRoutes = append(caddyRoutes, map[string]any{
+		"handle": []map[string]any{{
+			"handler":     "static_response",
+			"status_code": 404,
+			"headers":     map[string][]string{"Content-Type": {"text/plain; charset=utf-8"}},
+			"body":        unknownHostBody,
+		}},
+	})
 
 	listen := []string{fmt.Sprintf(":%d", m.cfg.HTTPPort)}
 	autoHTTPS := map[string]any{"disable": true}
