@@ -10,12 +10,13 @@ English | [繁體中文](USAGE.zh-TW.md)
 
 - [The three binaries](#the-three-binaries)
 - [How the pieces relate](#how-the-pieces-relate)
+- [Quick start](#quick-start)
 - [Install (without building from source)](#install-without-building-from-source)
   - [Start and stop: qooq up / down / status](#start-and-stop-qooq-up--down--status)
   - [Verify the whole chain works: make smoke](#verify-the-whole-chain-works-make-smoke)
 - [Build (from source)](#build-from-source)
   - [Two paths for e2e testing](#two-paths-for-e2e-testing)
-- [Quick start](#quick-start)
+  - [Run a source build](#run-a-source-build)
 - [Process runtime mode](#process-runtime-mode)
 - [Auth and access control](#auth-and-access-control)
   - [Node firewall (shared nodes)](#node-firewall-shared-nodes)
@@ -125,6 +126,44 @@ qooq watch ls --sort namespace          # targets of the same stack together
 ```
 
 Rows without a namespace always come first (the default sort of `component ls` is also namespace first, then name).
+
+## Quick start
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh   # qooq, qooqd, qooq-watcher
+qooq up                   # start the daemons; state in ~/.qooq
+cd my-app
+qooq deploy .             # build, deploy, print the URL (http://my-app.localhost, …)
+```
+
+Docker must be running first (on Linux: `curl -fsSL https://get.docker.com | sh`, then
+`sudo usermod -aG docker $USER` and log in again). A step-by-step tour with what you should see is in
+[WALKTHROUGH.md](WALKTHROUGH.md); building from source is in [Build (from source)](#build-from-source).
+
+Run a ready-made image without a project directory:
+
+```bash
+qooq component deploy --name web --image nginx:alpine --port 8080:80   # docker pull happens automatically
+qooq component ls                 # list (NAME / PHASE / UPTIME / IMAGE / PORTS / ID)
+qooq component get web           # details (including previous_image, restart_exhausted)
+qooq component get 01KZ2X2YBKTE  # an id prefix also works (just paste the short id printed by ls)
+qooq component logs web -f       # stream logs (Ctrl-C to quit)
+qooq component stats web -w      # live resource dashboard (refreshes every 2s)
+qooq component stop web
+qooq component start web
+qooq component rm web
+```
+
+Upgrade and rollback:
+
+```bash
+qooq component upsert --name web --image nginx:1.27-alpine --port 8080:80  # change the image (ULID is kept)
+qooq component rollback web                                                  # switch back to previous_image
+```
+
+Useful flags (`deploy` and `upsert` share them):
+`--env K=V` (repeatable), `--restart no|on-failure|always`, `--cpu 0.5`, `--mem 64m`,
+`--health-http /healthz --health-port 8080` (or `--health-exec CMD`).
 
 ## Install (without building from source)
 
@@ -263,7 +302,7 @@ make -C ../qooq-cli workspace build   # -> ../qooq-cli/bin/qooq
 
 ### Two paths for e2e testing
 
-**A. Native binaries (for development iteration; fastest)**: after `make build`, follow the steps in "Quick start" and
+**A. Native binaries (for development iteration; fastest)**: after `make build`, follow "Run a source build" and
 "GitOps auto-deploy" below (three terminals: daemon, watcher, demo repo). Changing one line and retesting
 only requires rebuilding one binary.
 
@@ -296,9 +335,11 @@ docker rm -f demo-web
 > on macOS, OrbStack works out of the box (it forwards ports inside the VM to the Mac's localhost),
 > and Docker Desktop needs 4.34+ with host networking enabled.
 
-## Quick start
+### Run a source build
 
-To run the whole set containerized (qooqd + watcher together; the most common approach), use the CLI's compose command, which wraps docker compose:
+Everything in this section uses the binaries `make build` produced (`bin/qooqd`, and `bin/qooq` from qooq-cli, see the tip above). With a release installed, use [Quick start](#quick-start) instead.
+
+To run the whole set containerized from a source checkout (qooqd + watcher together), use the CLI's compose command, which wraps docker compose:
 
 ```bash
 export QOOQ_COMPOSE_DIR=/path/to/qooq        # directory containing docker-compose.yml (set once)
@@ -334,17 +375,6 @@ bin/qooq component stop web
 bin/qooq component start web
 bin/qooq component rm web
 ```
-
-Upgrade and rollback:
-
-```bash
-bin/qooq component upsert --name web --image nginx:1.27-alpine --port 8080:80  # change the image (ULID is kept)
-bin/qooq component rollback web                                                  # switch back to previous_image
-```
-
-Useful flags (`deploy` and `upsert` share them):
-`--env K=V` (repeatable), `--restart no|on-failure|always`, `--cpu 0.5`, `--mem 64m`,
-`--health-http /healthz --health-port 8080` (or `--health-exec CMD`).
 
 ## Process runtime mode
 
@@ -627,15 +657,28 @@ retry; doing it the other way around would create orphans.
 A manifest can declare values the repo cannot possibly know (API keys, public URLs, domains) with `inputs:`.
 When a value is missing the target stays in `needs_input` and **runs no build at all**, and it tells you what is missing:
 
+```yaml
+inputs:
+  STRIPE_KEY:
+    description: Stripe secret key, from dashboard → Developers → API keys
+    required: true
+    secret: true
+```
+
 ```bash
-bin/qooq watch get demo
+qooq watch get demo
 # missing inputs (deploy is blocked until these are supplied):
-#   STRIPE_KEY — Stripe secret key, from dashboard → Developers → API keys (e.g. sk_live_xxx)
+#   STRIPE_KEY — Stripe secret key, from dashboard → Developers → API keys
 #   supply with: qooq watch set-input demo STRIPE_KEY=<value>
 
-bin/qooq watch set-input demo STRIPE_KEY=@/path/to/key.txt   # @file: stays out of shell history
+qooq watch set-input demo STRIPE_KEY=@/path/to/key.txt   # @file: stays out of shell history
 # Once supplied it redeploys automatically — no need to wait for polling or push a commit
 ```
+
+The app receives the value as an environment variable with the input's name (`STRIPE_KEY` above); no `run.env` line is
+needed. Map it in `run.env` only to give it another name (`STRIPE_SECRET_KEY: "${input.STRIPE_KEY}"`); an input the
+manifest references anywhere (`run.env`, a service password, …) is not also set under its own name, and a variable a
+service injects is never replaced.
 
 Values known when the target is created can be passed directly: `watch add ... --input PUBLIC_HOST=192.168.1.50`.
 For the manifest side, see [the Inputs section of DEPLOY-CONFIG.md](DEPLOY-CONFIG.md#inputs).
@@ -662,14 +705,15 @@ qooqd uses Caddy as a reverse proxy in front of every component, and each compon
 When the namespace is non-empty it is `web.<namespace>.localhost` (hostnames cannot contain underscores, so it is not the container-name form
 `<ns>_<name>`). The `endpoints` of `component get` list these URLs directly.
 
-**Off by default**, because it binds :80 — upgrading the daemon should not silently take over your port 80. Other flags:
+`qooq up` turns it on; a bare `qooqd` has it **off**, because it binds :80 — upgrading the daemon should not silently take over your port 80. Other flags:
 `-ingress-http-port` (default 80), `-ingress-tls` (see below).
 
 Things you will actually run into:
 
 - **Which port it routes to**: the component's first port. Specifying among multiple ports is the job of the future `ingress:` block.
 - **Containers already running before ingress was enabled**: no redeploy needed; the sweep automatically attaches them to the ingress network.
-- **Unregistered hostnames**: Caddy returns an empty 200 (not 404), meaning "there is no such route".
+- **The app is not running** (failed, stopped, restarting): its URL answers `503` with a short plain-text note, never an empty page.
+- **Unregistered hostnames**: `404`, meaning "there is no such route". A name under the `-ingress-app-domain` gets a small bilingual HTML page ("This service does not exist or was removed"); any other hostname gets a short plain-text note.
 - **Not supported with the process runtime**: `-runtime process -ingress` exits immediately with an error at startup.
 
 ### Finer routing: the manifest's `ingress:`
@@ -863,13 +907,20 @@ Runnable example: [examples/config-file-app/](../examples/config-file-app/).
 ### App + database
 
 You do not need to deploy a database separately. One `services:` line gives a complete default (image/port/data volume/
-bootstrap environment variables/health check):
+bootstrap environment variables/health check). This is a complete `qooq.yaml`:
 
 ```yaml
+version: 1
+app: notes
 services:
   db:
     type: postgres        # postgres | mysql | mariadb | redis | mongo | custom
 ```
+
+With no `build:` section, the app is built the way qooq detects (Node, Go, Python, a Dockerfile, …), exactly as with no
+`qooq.yaml` at all — adding a database does not change how the app is built. If the project has nothing qooq recognizes,
+`qooq manifest validate` and the deploy say so and name what to add. A misspelled type (`postgress`) or section
+(`servcies:`) fails validation with a "did you mean" hint instead of deploying without a database.
 
 The app automatically receives `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_DATABASE`/`DATABASE_URL`;
 if your framework wants other variable names, point at them yourself with things like `${service.db.host}`. qooq **brings the service up first and confirms it is ready
@@ -1151,7 +1202,9 @@ empty string) is the old single-instance behavior, which suits most setups that 
 - **An ingress URL returns 502** → The route exists but the app behind it is unreachable. Check in `component ls` whether that component
   is Running; normally the sweep attaches it to the ingress network automatically, and a log line
   `could not attach component to the ingress network` is the reason the attach failed.
-- **An ingress URL returns an empty 200** → That hostname has no route at all (Caddy's no-match response).
+- **An ingress URL returns 503 "This app is not running right now"** → The component exists but its container is not Running
+  (failed, stopped, or mid-restart). Check `qooq component ls` and, for a watched project, `qooq watch get <name>`.
+- **An ingress URL returns 404 "No app is served at this address"** → That hostname has no route at all.
   Compare with the `endpoints` in `component get` to confirm the name is spelled correctly.
 - **`-ingress` will not start, and the log says port is already allocated** → :80 is taken by something else
   (another web server, another qooqd). Switch to `-ingress-http-port 8080`, or clear the occupant first.

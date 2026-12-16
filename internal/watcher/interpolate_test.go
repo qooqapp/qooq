@@ -240,3 +240,56 @@ func TestApplyRunConfigVolumeReference(t *testing.T) {
 		t.Errorf("DATA_DIR = %q, want /app/data", spec.Env["DATA_DIR"])
 	}
 }
+
+// An input the manifest declares but never maps in run.env still reaches the
+// app, as an environment variable of the same name. Declaring API_KEY and then
+// reading API_KEY is what people write first; requiring a run.env line that
+// repeats the name meant the value was set and the app still saw nothing.
+func TestApplyRunConfigInjectsUnmappedInputs(t *testing.T) {
+	w := testWatcher(t, "open")
+	mf := &manifest{
+		App: "demo",
+		Inputs: map[string]manifestInput{
+			"API_KEY":   {Required: true},
+			"MAPPED":    {Required: true},
+			"SHADOWED":  {Required: true},
+			"OPTIONAL":  {},
+			"WITH_DFLT": {Default: "fallback"},
+		},
+		Run: manifestRun{
+			Env: map[string]string{
+				"RENAMED":  "${input.MAPPED}",
+				"SHADOWED": "from-run-env",
+			},
+		},
+	}
+	target := &Target{Name: "demo", ComponentName: "demo"}
+	stored, err := w.storeInputValues(inputValues{"API_KEY": "k-123", "MAPPED": "m", "SHADOWED": "s"}, mf.Inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.InputValues = stored
+
+	spec, err := w.applyRunConfig(context.Background(), target, mf, deploySpecFields{}, t.TempDir(), "abc1234")
+	if err != nil {
+		t.Fatalf("applyRunConfig: %v", err)
+	}
+	if spec.Env["API_KEY"] != "k-123" {
+		t.Errorf("unmapped input not injected: API_KEY=%q (env %v)", spec.Env["API_KEY"], spec.Env)
+	}
+	if spec.Env["WITH_DFLT"] != "fallback" {
+		t.Errorf("an input's default should be injected too: %q", spec.Env["WITH_DFLT"])
+	}
+	if _, ok := spec.Env["MAPPED"]; ok {
+		t.Errorf("an input run.env already maps should not be injected a second time under its own name: %v", spec.Env)
+	}
+	if spec.Env["RENAMED"] != "m" {
+		t.Errorf("run.env mapping broken: %q", spec.Env["RENAMED"])
+	}
+	if spec.Env["SHADOWED"] != "from-run-env" {
+		t.Errorf("run.env must win over an injected input: %q", spec.Env["SHADOWED"])
+	}
+	if _, ok := spec.Env["OPTIONAL"]; ok {
+		t.Errorf("an optional input with no value should stay unset, not empty: %v", spec.Env)
+	}
+}

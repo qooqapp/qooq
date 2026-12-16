@@ -10,12 +10,13 @@
 
 - [三個執行檔](#三個執行檔)
 - [東西之間的關係](#東西之間的關係)
+- [快速開始](#快速開始)
 - [安裝（不從原始碼）](#安裝不從原始碼)
   - [起停：qooq up / down / status](#起停qooq-up--down--status)
   - [確認整條鏈是活的：make smoke](#確認整條鏈是活的make-smoke)
 - [建置（從原始碼）](#建置從原始碼)
   - [e2e 測試的兩條路](#e2e-測試的兩條路)
-- [快速開始](#快速開始)
+  - [跑從原始碼 build 的版本](#跑從原始碼-build-的版本)
 - [Process Runtime 模式](#process-runtime-模式)
 - [Auth 與存取控制](#auth-與存取控制)
   - [節點防火牆（共用節點）](#節點防火牆共用節點)
@@ -124,6 +125,44 @@ qooq watch ls --sort namespace          # 同一個 stack 的 target 排在一�
 ```
 
 沒有 namespace 的一律排在最前面（`component ls` 的預設排序也是先 namespace 再 name）。
+
+## 快速開始
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh   # qooq、qooqd、qooq-watcher
+qooq up                   # 啟動 daemon；state 在 ~/.qooq
+cd my-app
+qooq deploy .             # build、部署、印出網址（http://my-app.localhost …）
+```
+
+docker 要先在跑（Linux：`curl -fsSL https://get.docker.com | sh`，再 `sudo usermod -aG docker $USER`
+並重新登入）。一步一步、附「應該看到什麼」的導覽見 [WALKTHROUGH.md](WALKTHROUGH.zh-TW.md)；從原始碼建置見
+[建置（從原始碼）](#建置從原始碼)。
+
+不用專案目錄，直接跑一個現成的 image：
+
+```bash
+qooq component deploy --name web --image nginx:alpine --port 8080:80   # 會自動 docker pull
+qooq component ls                 # 列表（NAME / PHASE / UPTIME / IMAGE / PORTS / ID）
+qooq component get web           # 詳細（含 previous_image、restart_exhausted）
+qooq component get 01KZ2X2YBKTE  # id 前綴也能定址（ls 印的短 id 直接貼上就好）
+qooq component logs web -f       # 串流 log（Ctrl-C 結束）
+qooq component stats web -w      # 即時資源 dashboard（每 2s 更新）
+qooq component stop web
+qooq component start web
+qooq component rm web
+```
+
+換版與回滾：
+
+```bash
+qooq component upsert --name web --image nginx:1.27-alpine --port 8080:80  # 換 image（保留 ULID）
+qooq component rollback web                                                  # 換回 previous_image
+```
+
+有用的 flags（`deploy`/`upsert` 同源）：
+`--env K=V`（可重複）、`--restart no|on-failure|always`、`--cpu 0.5`、`--mem 64m`、
+`--health-http /healthz --health-port 8080`（或 `--health-exec CMD`）。
 
 ## 安裝（不從原始碼）
 
@@ -263,7 +302,7 @@ make -C ../qooq-cli workspace build   # -> ../qooq-cli/bin/qooq
 
 ### e2e 測試的兩條路
 
-**A. 原生 binary（開發迭代用，最快）**：`make build` 後照下方「快速開始」與
+**A. 原生 binary（開發迭代用，最快）**：`make build` 後照下方「跑從原始碼 build 的版本」與
 「GitOps 自動部署」的步驟跑（daemon、watcher、demo repo 三個終端）。改一行碼重測
 只要重編一個 binary。
 
@@ -296,9 +335,11 @@ docker rm -f demo-web
 > macOS 上 OrbStack 可直接跑（會把 VM 內的 port 轉發到 mac localhost），
 > Docker Desktop 需 4.34+ 並啟用 host networking。
 
-## 快速開始
+### 跑從原始碼 build 的版本
 
-容器化整組跑（qooqd + watcher 一起，最常用）用 CLI 的 compose 指令包 docker compose：
+這一節用的都是 `make build` 產出的執行檔（`bin/qooqd`，以及 qooq-cli 的 `bin/qooq`，見上方提示）。裝的是 release 的話，看[快速開始](#快速開始)。
+
+容器化整組跑（qooqd + watcher 一起，從原始碼 checkout 跑）用 CLI 的 compose 指令包 docker compose：
 
 ```bash
 export QOOQ_COMPOSE_DIR=/path/to/qooq        # 含 docker-compose.yml 的目錄（設一次）
@@ -334,17 +375,6 @@ bin/qooq component stop web
 bin/qooq component start web
 bin/qooq component rm web
 ```
-
-換版與回滾：
-
-```bash
-bin/qooq component upsert --name web --image nginx:1.27-alpine --port 8080:80  # 換 image（保留 ULID）
-bin/qooq component rollback web                                                  # 換回 previous_image
-```
-
-有用的 flags（`deploy`/`upsert` 同源）：
-`--env K=V`（可重複）、`--restart no|on-failure|always`、`--cpu 0.5`、`--mem 64m`、
-`--health-http /healthz --health-port 8080`（或 `--health-exec CMD`）。
 
 ## Process Runtime 模式
 
@@ -623,15 +653,26 @@ bin/qooq watch rm demo --keep-component
 manifest 可以用 `inputs:` 宣告 repo 不可能知道的值（API 金鑰、對外網址、網域）。
 缺值時 target 停在 `needs_input` 而**不跑任何 build**，並告訴你缺什麼：
 
+```yaml
+inputs:
+  STRIPE_KEY:
+    description: Stripe 密鑰，從 dashboard → Developers → API keys 取得
+    required: true
+    secret: true
+```
+
 ```bash
-bin/qooq watch get demo
+qooq watch get demo
 # missing inputs (deploy is blocked until these are supplied):
-#   STRIPE_KEY — Stripe 密鑰，從 dashboard → Developers → API keys 取得 (e.g. sk_live_xxx)
+#   STRIPE_KEY — Stripe 密鑰，從 dashboard → Developers → API keys 取得
 #   supply with: qooq watch set-input demo STRIPE_KEY=<value>
 
-bin/qooq watch set-input demo STRIPE_KEY=@/path/to/key.txt   # @檔案：不進 shell history
+qooq watch set-input demo STRIPE_KEY=@/path/to/key.txt   # @檔案：不進 shell history
 # 補上就自動重新部署，不用等輪詢也不用推 commit
 ```
+
+app 會以 input 的名字（上例是 `STRIPE_KEY`）拿到這個環境變數，不需要寫 `run.env`。只有要換個名字時才在 `run.env`
+對應（`STRIPE_SECRET_KEY: "${input.STRIPE_KEY}"`）；manifest 裡有引用的 input（`run.env`、service 密碼…），不會再以原名重複設定，也不會蓋掉 services 注入的變數。
 
 建 target 時就知道的值可以直接帶：`watch add ... --input PUBLIC_HOST=192.168.1.50`。
 manifest 那一側的寫法見 [DEPLOY-CONFIG.md 的 Inputs 一節](DEPLOY-CONFIG.zh-TW.md#inputs)。
@@ -658,14 +699,15 @@ qooqd 會用 Caddy 當反向代理擋在所有 component 前面，每個 compone
 namespace 不為空時是 `web.<namespace>.localhost`（hostname 不能有底線，所以不是容器名那個
 `<ns>_<name>`）。`component get` 的 `endpoints` 會直接列出這些網址。
 
-**預設關閉**，因為它會綁 :80——升級 daemon 不該無聲佔掉你的 80 port。其他旗標：
+`qooq up` 會幫你開；直接啟動 `qooqd` 時**預設關閉**，因為它會綁 :80——升級 daemon 不該無聲佔掉你的 80 port。其他旗標：
 `-ingress-http-port`（預設 80）、`-ingress-tls`（見下）。
 
 幾件實際會遇到的事：
 
 - **路由到哪個 port**：component 的第一個 port。多 port 要指定是未來 `ingress:` 區塊的事。
 - **開 ingress 之前就在跑的容器**：不用重新部署，sweep 會自動把它接上 ingress 網路。
-- **沒有註冊的 hostname**：Caddy 回空的 200（不是 404），代表「沒有這條路由」。
+- **app 沒在跑**（失敗、停止、重啟中）：網址回 `503` 加一行簡短純文字說明，不會是空白頁。
+- **沒有註冊的 hostname**：回 `404`，代表「沒有這條路由」。`-ingress-app-domain` 底下的名字會拿到一頁簡短的中英雙語 HTML（「這個服務不存在或已移除」）；其他 hostname 則是一行簡短純文字說明。
 - **process runtime 不支援**：`-runtime process -ingress` 會在啟動時直接報錯退出。
 
 ### 路由要更細：manifest 的 `ingress:`
@@ -859,13 +901,20 @@ run:
 ### App + 資料庫
 
 不用自己另外部署一台資料庫。`services:` 一行就有完整預設（image/port/資料 volume/
-bootstrap 環境變數/健康檢查）：
+bootstrap 環境變數/健康檢查）。下面就是一份完整的 `qooq.yaml`：
 
 ```yaml
+version: 1
+app: notes
 services:
   db:
     type: postgres        # postgres | mysql | mariadb | redis | mongo | custom
 ```
+
+沒有 `build:` 區塊時，app 照 qooq 偵測的方式 build（Node、Go、Python、Dockerfile…），跟完全沒有 `qooq.yaml`
+時一樣——加一個資料庫不會改變 app 怎麼 build。專案裡沒有 qooq 認得的東西時，`qooq manifest validate` 和部署都會直說，
+並指出要加什麼。type 打錯（`postgress`）或區塊名打錯（`servcies:`）會讓驗證失敗並提示「did you mean」，
+而不是部署出一個沒有資料庫的 app。
 
 app 自動拿到 `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_DATABASE`/`DATABASE_URL`；
 框架要別的變數名就用 `${service.db.host}` 之類自己指。qooq 會**先把服務起好、確認 ready，
@@ -1147,7 +1196,9 @@ qooqd 標記身分，容器會多打一個 `qooq.instance=NAME` label。不同 i
 - **ingress 網址回 502** → 路由有了但後面的 app 連不到。看 `component ls` 該 component
   是不是 Running；正常情況 sweep 會自動把它接上 ingress 網路，log 有
   `could not attach component to the ingress network` 就是接失敗的原因。
-- **ingress 網址回空的 200** → 這個 hostname 沒有任何路由（Caddy 的 no-match 回應）。
+- **ingress 網址回 503「This app is not running right now」** → component 存在但容器不是 Running
+  （失敗、停止或重啟中）。看 `qooq component ls`；watcher 管的專案再看 `qooq watch get <name>`。
+- **ingress 網址回 404「No app is served at this address」** → 這個 hostname 沒有任何路由。
   對照 `component get` 的 `endpoints` 確認名字拼對了。
 - **`-ingress` 起不來，log 說 port is already allocated** → :80 被別的東西佔了
   （其他 web server、另一個 qooqd）。換 `-ingress-http-port 8080`，或先清掉佔用者。

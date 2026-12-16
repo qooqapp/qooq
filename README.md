@@ -40,6 +40,14 @@ leaves it.
   `podman ps` working (on Linux, also `systemctl --user enable --now podman.socket`)
 - Windows: use WSL2, and run your AI agent inside WSL2 too (the deploy skill's scripts are bash)
 
+No Docker yet on Linux? This installs Docker Engine and lets your user run it (log out and back in after the
+second line, or `docker ps` answers "permission denied"):
+
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+```
+
 ## Quick start
 
 ### 1. Install
@@ -75,7 +83,8 @@ The first address works on this machine, the second from other devices on the sa
 Run it again after a change to redeploy; if nothing changed, nothing is rebuilt.
 
 **Or let your AI agent do it.** Install the skill, open a new session in the project directory
-and ask it to deploy:
+and ask it to deploy. It runs the same `qooq deploy .`, then opens the URL itself and reports
+success only on a 2xx; ask it for redeploy-on-push and it sets up GitOps instead:
 
 ```bash
 qooq skill install qooq-deploy                 # Claude Code

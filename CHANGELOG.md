@@ -3,6 +3,54 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## Unreleased
+
+- A `qooq.yaml` without a `build:` section is now built the way qooq detects, the same as a project with no
+  `qooq.yaml` at all. Before, a `qooq.yaml` that only added `services:` (a database) or `inputs:` fell back to
+  "build the Dockerfile at the root", so a Node or Python app without a Dockerfile failed with "internal error".
+  A project with no Dockerfile and nothing qooq recognizes now fails with "no build: section … add one of" and the
+  list of templates, both on deploy and in `qooq manifest validate`.
+- Build failures caused by the project now reach you with their cause. qooqd answers 422 with the builder's own
+  message ("Cannot locate specified Dockerfile", "The command … returned a non-zero code") instead of "internal
+  error"; a build step that runs out of space says "the disk is full" (and still counts as a failed build). Real
+  server faults still answer a generic 500. When a build is refused before it prints
+  anything, the reason is stored as its build log, so `qooq watch build-log` has something to show.
+- An input declared under `inputs:` that the manifest references nowhere now reaches the app as an environment variable
+  of the same name. Before, the value had to be repeated in `run.env` (`API_KEY: ${input.API_KEY}`) or the app never
+  saw it. Inputs referenced anywhere (run.env, run.command, a service password, …) are unchanged, and a variable a
+  service injects (such as `DATABASE_URL`) is never replaced.
+- **Breaking:** an unknown top-level key in `qooq.yaml` is now an error, where it used to be ignored. A
+  misspelled `servcies:` fails `qooq manifest validate` and the deploy with a "did you mean" hint instead of
+  deploying without a database. Keys starting with `x-` (for YAML anchors) are still allowed; unknown keys inside a
+  section are still ignored. A `qooq.yaml` with a key this version does not know (for example one written for a
+  newer qooq) must drop it or rename it to `x-…`.
+- An unknown service type (`type: postgress`) is now caught by `qooq manifest validate`, with a "did you mean"
+  hint, instead of failing only after the app image is built. A custom service without an `image` is also caught early.
+- Python detection: a project whose requirements name no FastAPI, Flask or uvicorn is started with
+  `python <entry file>` instead of `uvicorn main:app`, and a lone `app.py` or `main.py` with no requirements.txt or
+  pyproject.toml is now detected as Python (the python template builds with nothing to install).
+- Removing a project whose data the watcher may not delete (a database's files owned by the container's user)
+  now moves that data aside to `<mounts.dir>/.trash/<namespace>/<name>.<time>` and logs that it can be removed
+  with sudo. Before, it stayed in place, and a project recreated under the same name found the old database with
+  a new password ("password authentication failed"). Nothing deletes the trash automatically.
+- `install.sh` says up front when Docker is missing or `docker ps` fails, with the Linux commands to fix it; the
+  README lists them too. The deploy skill's environment check gives the Linux fix (docker group, `systemctl start
+  docker`) and prints `QOOQ_CLI=<path>` for the agent's later commands.
+- `qooq deploy .` with Docker stopped or not usable gives the same per-OS advice as `qooq up`.
+- Ingress: an app that is not running (stopped, crashed, still starting) now answers its address with
+  `503` and a short plain-text "This app is not running right now" instead of an empty `200`, so a browser shows
+  why and a status check fails. A hostname qooq does not serve answers `404`.
+- `inputs:` written as a list (`inputs: [API_KEY]`) fails with a message showing the map form, instead of a raw
+  YAML error.
+- Deploy skill: an agent deploying one local project now uses `qooq deploy .` by default, the same as the README;
+  push-to-deploy (GitOps) is offered as an upgrade when the user wants redeploys on every push, and stays the path
+  for multi-project stacks. `wait-and-verify.sh` now fails on any non-2xx answer (`--expect 401,403` for an
+  auth-only API), says a 401/403 means the app wants auth rather than "not served", leaves `ENDPOINT_LAN` empty
+  when the address only works on this machine (`*.localhost`), and also checks apps reached only through the ingress.
+- Docs: USAGE's Quick start now uses the install one-liner, `qooq up` and `qooq deploy .`; running a source build
+  moved under "Build (from source)". The walkthrough now starts from the install one-liner and `qooq deploy .`, then adds a database, an input,
+  and push-to-deploy. The `services:` and `inputs:` examples in USAGE and DEPLOY-CONFIG match the behaviour above.
+
 ## v0.8.2 — 2026-12-16
 
 - Deploy skill: qooq Cloud's address is now `https://console.qooqapp.com` in the sign-in instructions

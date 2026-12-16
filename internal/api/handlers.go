@@ -12,6 +12,7 @@ import (
 	"net/http"
 	goruntime "runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -892,6 +893,21 @@ func toIngressSpec(in *core.IngressSpec) *client.IngressSpec {
 
 func (h *handlers) writeComponentErr(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, runtime.ErrBuildFailed):
+		// The build failed because of the project it was given: no Dockerfile,
+		// a step that exited non-zero. Not a server fault, so not masked —
+		// "internal error" for a missing Dockerfile sent people to the server
+		// log for a fix that belongs in their repo. 422: the request was
+		// understood, and what it asked to build cannot be built.
+		//
+		// A step that ran the disk full stays here, counted against the
+		// repository: a build can fill the disk itself, or just print the
+		// words, and must not escape give-up and backoff that way. Only the
+		// pre-build ErrLowDisk gate is 507. The hint says what it means.
+		if outOfDisk(err) {
+			err = fmt.Errorf("%w (the disk is full: free some space, for example with `docker system prune`, or make the build write less)", err)
+		}
+		writeErr(w, http.StatusUnprocessableEntity, err)
 	case errors.Is(err, core.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
 	case errors.Is(err, core.ErrNameConflict):
@@ -942,6 +958,12 @@ func (h *handlers) writeComponentErr(w http.ResponseWriter, err error) {
 		}
 		writeInternalErr(w, h.log, err)
 	}
+}
+
+// outOfDisk reports a build error whose text says the disk filled up. Used
+// only to add a hint; the status stays the build failure's own.
+func outOfDisk(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "no space left on device")
 }
 
 // runtimeDown is the same question /v1/healthz asks, with its own short

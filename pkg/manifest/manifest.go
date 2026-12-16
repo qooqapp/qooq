@@ -28,9 +28,9 @@ import (
 // and merged into the deploy request, with target.deploy_spec (the
 // operator's config) winning field-by-field — see mergeDeploySpec.
 //
-// Unknown top-level/nested keys are tolerated (yaml.v3's default
-// Unmarshal behavior, no KnownFields strictness) so older watchers don't
-// hard-fail on a manifest written for a newer version.
+// Unknown top-level keys are rejected (see checkTopLevelKeys): a misspelled
+// section name is otherwise ignored without a word. Unknown nested keys are
+// still tolerated.
 type Manifest struct {
 	Version int    `yaml:"version"`
 	App     string `yaml:"app"`
@@ -244,6 +244,24 @@ type Limits struct {
 	Memory string  `yaml:"memory"` // e.g. "512Mi"
 }
 
+// checkInputsIsMap turns `inputs: [API_KEY]` into a message that shows the
+// map form, instead of yaml's "cannot unmarshal !!seq into manifest.Input".
+// Not accepted as shorthand: a name with no description, default or required
+// is an input that asks for nothing, so the list form would hide the mistake.
+func checkInputsIsMap(data []byte) error {
+	var top struct {
+		Inputs yaml.Node `yaml:"inputs"`
+	}
+	if yaml.Unmarshal(data, &top) != nil || top.Inputs.Kind != yaml.SequenceNode {
+		return nil
+	}
+	name := "API_KEY"
+	if len(top.Inputs.Content) > 0 && top.Inputs.Content[0].Kind == yaml.ScalarNode && top.Inputs.Content[0].Value != "" {
+		name = top.Inputs.Content[0].Value
+	}
+	return fmt.Errorf("inputs: must be a map keyed by input name, not a list; write `inputs:\n  %s:\n    description: what it is for\n    required: true`", name)
+}
+
 // Parse parses the raw bytes of a qooq.yaml. It enforces version==1
 // and the one hard structural rule (policy.replicas can only be unset or 1);
 // everything else (build path safety, resource satisfiability, runtime
@@ -251,8 +269,14 @@ type Limits struct {
 // dir, the host capacity) to produce a precise error.
 func Parse(data []byte) (*Manifest, error) {
 	var m Manifest
+	if err := checkInputsIsMap(data); err != nil {
+		return nil, err
+	}
 	if err := yaml.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("invalid yaml: %w", err)
+	}
+	if err := checkTopLevelKeys(data); err != nil {
+		return nil, err
 	}
 	if m.Version != 1 {
 		return nil, fmt.Errorf("version: unsupported manifest version %d (only version 1 is supported)", m.Version)
@@ -293,6 +317,9 @@ func Parse(data []byte) (*Manifest, error) {
 		}
 	} else if len(m.Build.TemplateVars) > 0 {
 		return nil, fmt.Errorf("build.template_vars is set but build.template is not: the variables would not be used")
+	}
+	if err := checkServices(m.Services); err != nil {
+		return nil, err
 	}
 	if err := validateInputs(m.Inputs); err != nil {
 		return nil, err

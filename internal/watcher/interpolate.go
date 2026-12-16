@@ -246,7 +246,9 @@ func (s *interpolationScope) expandMounts(in []manifestMount) ([]manifestMount, 
 // under either runtime.
 //
 // Env precedence, lowest to highest: values injected from declared services,
-// then each env_file in order, then run.env. The operator's deploy_spec.env
+// then declared inputs the manifest never references (under their own name,
+// never replacing a service's variable), then
+// each env_file in order, then run.env. The operator's deploy_spec.env
 // still wins over all of it later, in mergeDeploySpec.
 func (w *Watcher) applyRunConfig(ctx context.Context, t *Target, mf *manifest, spec deploySpecFields, cloneDir, sha7 string) (out deploySpecFields, err error) {
 	// The namespace comes from the target, not from spec: spec here is the
@@ -395,8 +397,16 @@ func (w *Watcher) applyRunConfig(ctx context.Context, t *Target, mf *manifest, s
 		return spec, fmt.Errorf("run.env: %w", err)
 	}
 
-	merged := make(map[string]string, len(injected)+len(fromFiles)+len(runEnv))
-	for _, layer := range []map[string]string{injected, fromFiles, runEnv} {
+	// Inputs the manifest never references go in under their own name,
+	// below everything the repo spells out and never over a variable a
+	// service injects.
+	fromInputs, err := unmappedInputEnv(scope, mf, injected)
+	if err != nil {
+		return spec, err
+	}
+
+	merged := make(map[string]string, len(injected)+len(fromInputs)+len(fromFiles)+len(runEnv))
+	for _, layer := range []map[string]string{injected, fromInputs, fromFiles, runEnv} {
 		for k, v := range layer {
 			merged[k] = v
 		}

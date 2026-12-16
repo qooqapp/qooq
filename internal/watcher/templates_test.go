@@ -54,3 +54,33 @@ func TestRenderDockerfileUnknownTemplate(t *testing.T) {
 		t.Errorf("error should list available templates: %v", err)
 	}
 }
+
+// A single-file Python app has no requirements.txt and no pyproject.toml. A
+// COPY whose sources all match nothing fails the build, so the template's
+// dependency COPY must always have one source that exists — the generated
+// Dockerfile — and the install step must accept having nothing to install.
+func TestPythonTemplateBuildsWithoutDependencyFiles(t *testing.T) {
+	d, err := detectManifest(writeRepo(t, map[string]string{"app.py": "print('hi')\n"}), "x", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Kind != "python" || d.Manifest.Build.TemplateVars["start_cmd"] != "python app.py" {
+		t.Fatalf("detected %q with %v, want python started with python app.py", d.Kind, d.Manifest.Build.TemplateVars)
+	}
+	out, err := renderDockerfile("python", d.Manifest.Build.TemplateVars, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var copyLine string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "COPY requirements") {
+			copyLine = l
+		}
+	}
+	if !strings.Contains(copyLine, generatedDockerfileName) {
+		t.Errorf("the dependency COPY has no source that always exists: %q", copyLine)
+	}
+	if !strings.Contains(out, "nothing to install") || !strings.Contains(out, `CMD python app.py`) {
+		t.Errorf("rendered:\n%s", out)
+	}
+}

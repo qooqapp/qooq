@@ -74,7 +74,9 @@ func measureMounts(root string) (byNS, byComp map[string]int64, err error) {
 	}
 	byNS, byComp = map[string]int64{}, map[string]int64{}
 	for _, e := range entries {
-		if !e.IsDir() {
+		// The trash (see trashDirName) is not a namespace: counting it as one
+		// would report usage for a tenant called ".trash".
+		if !e.IsDir() || e.Name() == trashDirName {
 			continue
 		}
 		nsDir := filepath.Join(root, e.Name())

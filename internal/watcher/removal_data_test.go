@@ -123,3 +123,56 @@ func TestServicesAreRecordedBeforeTheBuildFinishes(t *testing.T) {
 		t.Errorf("references on the row were dropped: %+v", topo.References)
 	}
 }
+
+// Data the watcher may not delete (a database's files owned by the
+// container's uid) is moved aside, so a project recreated under the same name
+// starts empty instead of finding the old data with a new password.
+func TestUndeletableDataIsMovedAsideOnRemoval(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can delete anything; the permission error cannot be produced")
+	}
+	d := &daemonStub{comps: []client.ComponentResponse{
+		{ID: "app", Name: "api", Namespace: "acme--prod", Phase: "Running"},
+		{ID: "db", Name: "api-db", Namespace: "acme--prod", Phase: "Running"},
+	}}
+	mounts := t.TempDir()
+	w := &Watcher{client: d.start(t), log: zap.NewNop(), mountsDir: mounts}
+	tg := lifecycleTarget()
+	tg.Topology = encodeTopology([]watcherclient.TopologyService{
+		{Name: "db", Component: "api-db", Type: "postgres"},
+	}, nil)
+
+	ref := componentRef{namespace: "acme--prod", name: "api-db"}
+	dbData := w.volumePath(ref, "api-db-data")
+	writeData(t, dbData)
+	// A subdirectory whose entries cannot be removed, like one owned by
+	// another user.
+	locked := filepath.Join(dbData, "base")
+	writeData(t, locked)
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = filepath.Walk(mounts, func(p string, _ os.FileInfo, _ error) error { _ = os.Chmod(p, 0o755); return nil })
+	})
+
+	if err := w.removeComponentFor(context.Background(), tg); err != nil {
+		t.Fatalf("removeComponentFor: %v", err)
+	}
+	if exists(w.componentMountsDir(ref)) {
+		t.Fatal("the old data is still where a same-name redeploy would find it")
+	}
+	moved, _ := filepath.Glob(filepath.Join(mounts, trashDirName, "acme--prod", "api-db.*", "volumes", "api-db-data", "base", "PG_VERSION"))
+	if len(moved) != 1 {
+		t.Fatalf("the data was not moved to the trash: %v", moved)
+	}
+
+	// The trash is not a namespace for usage figures.
+	byNS, _, err := measureMounts(mounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := byNS[trashDirName]; ok {
+		t.Errorf("usage reports the trash as a namespace: %v", byNS)
+	}
+}

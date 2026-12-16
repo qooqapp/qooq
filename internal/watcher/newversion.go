@@ -200,6 +200,9 @@ func (w *Watcher) verifyOrRollBackPlan(ctx context.Context, t *Target, comp *cli
 		return fmt.Errorf("the new version (%s) did not start: %s; it was rolled back to %s, but that is not up either: %v%s",
 			newVersion, notUp.reason, prevVersion, backErr, logs)
 	}
+	// qooq-cli's `qooq deploy` recognises this case by the phrases "the new
+	// version (", " did not start: " and "was put back and is running"
+	// (newversion_test.go pins them); keep them when rewording.
 	return fmt.Errorf("the new version (%s) did not start: %s; the previous version (%s) was put back and is running%s",
 		newVersion, notUp.reason, prevVersion, logs)
 }

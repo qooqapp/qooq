@@ -27,6 +27,10 @@ type fakeRuntime struct {
 	listImagesErr error
 	// pingErr, when non-nil, is returned by Ping: the runtime is down.
 	pingErr error
+	// buildErr, when non-nil, is returned by BuildImage, after buildLog is
+	// written to the build's log sink.
+	buildErr error
+	buildLog string
 }
 
 func (f *fakeRuntime) PullImage(ctx context.Context, ref string, opts runtime.PullOptions, registryAuth string) (runtime.ImageID, error) {
@@ -38,6 +42,12 @@ func (f *fakeRuntime) LoadImage(ctx context.Context, tarball io.Reader) ([]runti
 }
 
 func (f *fakeRuntime) BuildImage(ctx context.Context, buildCtx io.Reader, opts runtime.BuildOptions) (runtime.ImageID, error) {
+	if f.buildErr != nil {
+		if opts.LogSink != nil {
+			_, _ = io.WriteString(opts.LogSink, f.buildLog)
+		}
+		return "", f.buildErr
+	}
 	return "", errors.New("fakeRuntime: BuildImage not supported")
 }
 

@@ -127,7 +127,14 @@ func Detect(dir, app, preferredDockerfile string) (*Detection, error) {
 		return detectPython(dir, d)
 	}
 
-	// 7. Static files.
+	// 7. A Python app with no dependency file at all: a single app.py or
+	// main.py using only the standard library. Before static files, because
+	// such an app often serves an index.html of its own.
+	if exists(filepath.Join(dir, "app.py")) || exists(filepath.Join(dir, "main.py")) {
+		return detectPython(dir, d)
+	}
+
+	// 8. Static files.
 	if exists(filepath.Join(dir, "index.html")) {
 		d.Kind = "static"
 		d.Manifest.Build.Template = "static-nginx"
@@ -300,9 +307,12 @@ func detectPython(dir string, d *Detection) (*Detection, error) {
 	d.Kind = "python"
 	d.Manifest.Build.Template = "python"
 	d.Manifest.Run.Ports = []string{"8000"}
-	if exists(filepath.Join(dir, "requirements.txt")) {
+	switch {
+	case exists(filepath.Join(dir, "requirements.txt")):
 		d.note("requirements.txt found, using the python template")
-	} else {
+	case !exists(filepath.Join(dir, "pyproject.toml")):
+		d.note("a Python entry file and no requirements.txt or pyproject.toml, using the python template with nothing to install")
+	default:
 		d.note("pyproject.toml found (no requirements.txt), using the python template — dependencies are installed from [project].dependencies with uv")
 	}
 
@@ -336,6 +346,12 @@ func detectPython(dir string, d *Detection) (*Detection, error) {
 			vars["start_cmd"] = fmt.Sprintf("flask --app %s run --host 0.0.0.0 --port 8000", module)
 			d.note("Flask without gunicorn, starting %s with flask run — add gunicorn for production", module)
 		}
+	case file != "" && !requirementsMention(dir, "uvicorn"):
+		// No web framework qooq knows of, and nothing that would provide
+		// uvicorn: the template's default would fail to start. Running the
+		// entry file itself is what its author does.
+		vars["start_cmd"] = "python " + file
+		d.note("no FastAPI/Flask/uvicorn in the dependencies, starting %s with python — it must listen on port 8000, or change run.ports", file)
 	default:
 		d.note("the start command is a guess (uvicorn main:app) — check it if the container exits immediately")
 	}

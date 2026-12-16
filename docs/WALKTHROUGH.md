@@ -2,28 +2,30 @@
 
 English | [繁體中文](WALKTHROUGH.zh-TW.md)
 
-*From zero to "push and it deploys itself", with what you should see at every step. About 10 minutes.*
+*From nothing installed to "push and it deploys itself", with what you should see at every step. About 10 minutes.*
 
-> Want the automated version? `make smoke` (about 1 minute; it runs stages 1 to 3).
-> The point of walking through it by hand is to see the intermediate states: build going from `never` to `success`, and how the endpoints change.
->
 > For field reference see [DEPLOY-CONFIG.md](DEPLOY-CONFIG.md); for the full operations guide see [USAGE.md](USAGE.md).
 
 ## Preparation
 
-```bash
-# If running from source, build first (the two repos must be checked out side by side)
-make build && make -C ../qooq-cli workspace build
-alias qooq=$(cd ../qooq-cli/bin && pwd)/qooq
+**Docker.** On a Mac, open Docker Desktop or OrbStack. On Linux, if you have no Docker yet:
 
-# If you installed a release, qooq is already on your PATH; skip the above
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER     # then log out and back in, or `docker ps` says "permission denied"
 ```
 
-Docker must be running (Docker Desktop / OrbStack open).
+`docker ps` should answer without an error before you go on.
+
+**qooq.** One line installs the CLI and the two daemons:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh
+```
 
 ---
 
-## Stage 1: Is the daemon alive? (10 seconds)
+## Stage 1: Start qooq (10 seconds)
 
 ```bash
 qooq up
@@ -37,157 +39,157 @@ qooqd          :7777  up
 qooq-watcher   :7778  up
 ```
 
-`qooq up` is idempotent: if the daemons are already running, it does not restart them. All state (databases, logs, pids)
-lives in `~/.qooq`; no files are left in your current directory.
+`qooq up` also prints the URL pattern your apps will get (`http://<name>.localhost`). It is idempotent: if the
+daemons are already running, it leaves them alone. All state (databases, logs) lives in `~/.qooq`; nothing is
+written to your current directory.
 
-**If they fail to start**, it prints the tail of the daemon log, and the cause is usually in those few lines.
+**If it fails**, the message says why and what to run — on Linux that is usually the docker group step above.
 
-## Stage 2: Skip git and deploy an image directly (30 seconds)
-
-```bash
-qooq component deploy --name hello --image nginx:alpine --port 8082:80
-qooq component get hello
-```
-
-**Look at the `endpoints:` line.** It is `http://<your LAN IP>:8082`, not `localhost`.
-This is deliberate: **a phone on the same network can open that address too**, so try it from your phone.
+## Stage 2: Your first deploy (30 seconds)
 
 ```bash
-curl http://<that address>   # nginx welcome page
-qooq component logs hello    # view logs
-qooq component rm hello      # clean up
+mkdir hello && cd hello
+echo '<h1>hello from qooq</h1>' > index.html
+qooq deploy .
 ```
 
-## Stage 3: The full GitOps chain (the core)
+No config file needed: qooq sees `index.html` and serves it with nginx. The first time takes longer because it pulls
+the nginx image. It ends with:
 
-This stage is what qooq is really for: **you just push, and the deployment happens by itself**.
+```
+deployed: http://hello.localhost, http://hello.192.168.1.50.nip.io, http://192.168.1.50:19000
+```
 
-First make a small Git repo to watch, from the [`static-web`](../examples/static-web/) example (it
-already has a `qooq.yaml`). The watcher polls a bare repo, so the working copy pushes to one next to it:
+- **`hello.localhost`**: open it in a browser on this machine; no hosts file, no DNS.
+- **`hello.<LAN IP>.nip.io`**: a phone or another computer on the same network can open it, again with no setup.
+
+Change something and deploy again — same command, same URL:
 
 ```bash
-git clone --depth 1 https://github.com/qooqapp/qooq ~/qooq-src   # skip if you already have the source
-cp -R ~/qooq-src/examples/static-web ~/qooq-demo
-cd ~/qooq-demo
-git init -q -b main && git add -A && git commit -qm "first version"
-git clone -q --bare . ~/qooq-demo.git
-git remote add origin ~/qooq-demo.git && git push -q -u origin main
+echo '<h1>changed</h1>' > index.html
+qooq deploy .
 ```
 
-Then point qooq at it:
+## Stage 3: Add a database (2 minutes)
+
+A small Node app that reads its database address from the environment:
 
 ```bash
-qooq watch add --name demo \
-  --repo file://$HOME/qooq-demo.git \
-  --component demo-web --poll 10
+mkdir ~/notes && cd ~/notes
+cat > package.json <<'EOF'
+{ "name": "notes", "scripts": { "start": "node server.js" } }
+EOF
+cat > server.js <<'EOF'
+require('http').createServer((req, res) => {
+  res.end(process.env.DATABASE_URL ? 'database configured\n' : 'no database\n')
+}).listen(process.env.PORT || 3000)
+EOF
 ```
 
-Watch it build. It starts within 10 seconds:
+Now ask for a database. This is the whole `qooq.yaml`:
+
+```yaml
+version: 1
+app: notes
+services:
+  db:
+    type: postgres
+```
+
+There is no `build:` section, and none is needed: qooq detects how to build the project (here, Node) exactly as it
+would without a `qooq.yaml`. Check it, then deploy:
 
 ```bash
-qooq watch get demo
+qooq manifest validate      # qooq.yaml: ok … detected: node
+qooq deploy .
+curl http://notes.localhost # database configured
 ```
 
-`last_build_status` goes from `never` → `building` → `success`. **If it fails, `last_build_error`
-is in the same output**; there is no need to dig through logs.
+qooq started a postgres next to the app (with a generated password that stays the same across redeploys) and gave the
+app `DATABASE_URL`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_DATABASE`.
 
-Once it succeeds:
+A typo is caught before anything is built: `servcies:` or `type: postgress` fails `qooq manifest validate` (and the
+deploy) with a "did you mean" hint.
 
-```bash
-qooq component get demo-web
-curl http://<address shown in endpoints>
-```
+## Stage 4: Values only you know (1 minute)
 
-### Next comes the step most worth seeing
-
-Change one line of code and **run no deploy command at all**:
-
-```bash
-cd ~/qooq-demo
-echo '<h1>I changed this</h1>' > index.html
-git add -A && git commit -m "test" && git push
-
-# wait 10-30 seconds
-curl http://<same address>      # the content has changed
-```
-
-The watcher detects the new commit → clones → builds the image → replaces the container. Nobody runs a command along the way.
-
-Clean up:
-
-```bash
-qooq watch rm demo            # also removes the demo-web service
-rm -rf ~/qooq-demo ~/qooq-demo.git
-```
-
-## Stage 4: Use URLs instead of ports
-
-```bash
-qooq down
-qooq up --ingress            # binds :80
-qooq component deploy --name hello --image nginx:alpine --port 8082:80
-qooq component get hello
-```
-
-`endpoints` now has two more entries:
-
-```
-http://hello.localhost, http://hello.192.168.1.50.nip.io, http://192.168.1.50:8082
-```
-
-- **`hello.localhost`**: open it directly in a browser with **zero configuration**; no hosts file edits, no DNS setup.
-- **`hello.<LAN IP>.nip.io`**: phones and coworkers' computers on the same network can open it, again with no configuration.
-
-If you want https locally (for service workers, the clipboard API, and other things that need a secure context):
-
-```bash
-qooq down && qooq up --ingress --ingress-tls --ingress-tls-issuer internal
-curl -k https://hello.localhost      # -k because the signer is Caddy's built-in CA
-```
-
-**Do not leave out `--ingress-tls-issuer internal`**: the default `acme` goes through Let's Encrypt,
-and a public CA cannot issue certificates for `.localhost`, so omitting it means nothing gets set up locally.
-The cost of the built-in CA is that every device that connects must trust its root certificate; see
-[the TLS section of USAGE.md](USAGE.md#tls) for details.
-
-## Stage 5: Missing values prompt you instead of blowing up
-
-Add this to the `qooq.yaml` of any project:
+An API key belongs to whoever deploys, not to the repo. Add this to the same `qooq.yaml`:
 
 ```yaml
 inputs:
   API_KEY:
-    description: Third-party API key, get it from the xxx dashboard
+    description: Third-party API key, from your provider's dashboard
     required: true
     secret: true
 ```
 
-After you push:
-
 ```bash
-qooq watch get <name>
+qooq deploy .
 ```
 
-The status is **`needs_input`, not `failed`**, and **no build was run at all**. It lists what is missing,
-what it is for, and how to supply it:
+The deploy stops at **`needs_input`, not `failed`**, before building anything, and prints the exact command to run:
 
 ```bash
-qooq watch set-input <name> API_KEY=abc123      # supply it and it redeploys automatically
-qooq watch set-input <name> API_KEY=@key.txt    # read from a file, keeping it out of shell history
+qooq watch set-input notes API_KEY=abc123      # supply it and it redeploys
+qooq watch set-input notes API_KEY=@key.txt    # or read it from a file, keeping it out of shell history
 ```
 
-Secret values are encrypted in the database, and the API always returns `***`.
+The app then sees `API_KEY` as an environment variable. Map it in `run.env` only if the app wants another name
+(`run: {env: {STRIPE_SECRET_KEY: "${input.API_KEY}"}}`). Secret values are encrypted in qooq's database, and the
+API always shows them as `***`.
+
+## Stage 5: Push to deploy (GitOps)
+
+`qooq deploy .` uploads a folder. qooq can instead watch a git repository and deploy every push by itself.
+
+Make a small repo and a bare repo next to it for the watcher to poll:
+
+```bash
+mkdir ~/qooq-demo && cd ~/qooq-demo
+echo '<h1>first version</h1>' > index.html
+git init -q -b main && git add -A && git commit -qm "first version"
+git clone -q --bare . ~/qooq-demo.git
+git remote add origin ~/qooq-demo.git && git push -q -u origin main
+
+qooq watch add --name demo --component demo --repo file://$HOME/qooq-demo.git --poll 10
+qooq watch get demo
+```
+
+`last_build_status` goes from `never` → `building` → `success` within a few seconds; if it fails, `last_build_error`
+is in the same output. Now change the page and **run no deploy command at all**:
+
+```bash
+echo '<h1>I changed this</h1>' > index.html
+git commit -qam "test" && git push -q
+# wait 10-30 seconds
+curl http://demo.localhost     # the content has changed
+```
+
+The watcher sees the new commit → clones → builds → replaces the container. Nobody runs a command along the way.
+
+## Stage 6 (optional): HTTPS on this machine
+
+For things that need a secure context (service workers, the clipboard API):
+
+```bash
+qooq down && qooq up --ingress-tls --ingress-tls-issuer internal
+curl -k https://hello.localhost      # -k: the certificate is signed by Caddy's own CA
+```
+
+**Keep `--ingress-tls-issuer internal`**: the default `acme` goes through Let's Encrypt, which cannot issue certificates
+for `.localhost`. The cost of the built-in CA is that each device must trust its root certificate; see
+[the TLS section of USAGE.md](USAGE.md#tls).
 
 ## Wrapping up
 
 ```bash
-qooq component ls            # see what is still running
-qooq component rm <name>     # remove them one by one
-qooq down                    # stop the daemons (deployed components are unaffected)
+qooq watch ls                 # what is deployed
+qooq watch rm demo            # removes the target and its app
+qooq down                     # stop the daemons (your apps keep running)
 ```
 
-`qooq down` does **not** stop the components you deployed; they are docker containers, not child processes of the daemon.
-The next `qooq up` picks them back up automatically.
+`qooq down` does **not** stop the apps you deployed; they are containers, not child processes of the daemons. The next
+`qooq up` picks them back up.
 
 ---
 
@@ -195,12 +197,13 @@ The next `qooq up` picks them back up automatically.
 
 | Symptom | Usually |
 |---|---|
-| `qooq up` says it cannot find qooqd | You did not run `make build`, or the two repos are not checked out side by side (`QOOQ_BIN_DIR` can point to the binaries) |
-| `qooq up` says docker is not responding | Docker Desktop / OrbStack is not open |
-| `watch get` shows `failed` | Look at `last_build_error` in the same output |
-| `watch get` shows `needs_input` | Nothing is broken; a value is missing. See stage 5 |
-| The address in endpoints is unreachable | NIC detection guessed wrong (VPN, multiple NICs); add `-advertise-host` when starting the daemon |
-| An ingress URL returns 502 | The component is not Running yet, or not yet attached to the ingress network (the next sweep fixes this automatically) |
-| Build succeeds but the container dies right after starting, with only a line or two of log | The path the app writes to is not covered by a volume, or `USER <non-root>` lacks permission. See [Files and Volumes in DEPLOY-CONFIG](DEPLOY-CONFIG.md#files-and-volumes) |
+| `qooq up` on Linux says permission denied | Your user is not in the `docker` group yet: `sudo usermod -aG docker $USER`, then log out and back in |
+| `qooq up` on Linux says docker is not running | `sudo systemctl start docker` |
+| `qooq up` on a Mac says docker is not responding | Docker Desktop / OrbStack is not open |
+| `deploy failed: …` | The line after it is the reason; `qooq watch build-log <name>` shows the full build output when there is one |
+| `qooq manifest validate` says `no build: section` | The project has no Dockerfile and nothing qooq recognizes; add a Dockerfile or `build: {template: …}` |
+| Status `needs_input` | Nothing is broken; a value is missing. See stage 4 |
+| An app's URL returns 502 | The app is not running yet, or listens on a different port than qooq expects; `qooq watch logs <name>` |
+| Build succeeds but the container dies right after starting | The path the app writes to is not covered by a volume, or `USER <non-root>` lacks permission. See [Files and Volumes in DEPLOY-CONFIG](DEPLOY-CONFIG.md#files-and-volumes) |
 
 For more, see [the FAQ in USAGE.md](USAGE.md#faq).

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // errNeedsInput wraps a pipeline error caused solely by missing input values,
@@ -245,4 +247,54 @@ func applyInputs(scope *interpolationScope, declared map[string]manifestInput, v
 		scope.set("input."+name, expanded)
 	}
 	return nil
+}
+
+// unmappedInputEnv returns the inputs the manifest never references, as
+// environment variables named after the input.
+//
+// Declaring `API_KEY` and then reading `API_KEY` in the app is what people
+// write first. Before this, the value had to be repeated in run.env
+// (`API_KEY: ${input.API_KEY}`) or it reached nothing: the deploy waited for
+// the value, the value was supplied, and the app still found the variable
+// unset — a silent failure far from its cause.
+//
+// An input referenced anywhere in the manifest — run.env, run.command, a
+// service's password or env, a mount, the health check — is left alone: the
+// manifest said where it goes, and copying it into the app's environment too
+// would spread a secret further than it was asked to go. A variable a service
+// already injects (DATABASE_URL, DB_PASSWORD, …) is never replaced. An input
+// with no value (an optional one nobody supplied) stays unset rather than
+// empty, which is the difference an app checks for.
+func unmappedInputEnv(scope *interpolationScope, mf *manifest, serviceEnv map[string]string) (map[string]string, error) {
+	referenced, err := manifestText(mf)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for name := range mf.Inputs {
+		if strings.Contains(referenced, "${input."+name+"}") {
+			continue
+		}
+		if _, taken := serviceEnv[name]; taken {
+			continue
+		}
+		if v, ok := scope.resolve("input." + name); ok && v != "" {
+			out[name] = v
+		}
+	}
+	return out, nil
+}
+
+// manifestText is every value in the manifest as one string, for asking
+// whether a reference appears anywhere in it. Serialized from the parsed form
+// so a field added later is covered without anyone remembering to list it.
+func manifestText(mf *manifest) (string, error) {
+	cp := *mf
+	cp.LegacyRequires, cp.LegacyResource = yaml.Node{}, yaml.Node{}
+	b, err := json.Marshal(cp)
+	if err != nil {
+		return "", fmt.Errorf("inputs: %w", err)
+	}
+	// json escapes nothing in "${input.X}", so the reference reads as written.
+	return string(b), nil
 }

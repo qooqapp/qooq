@@ -37,6 +37,23 @@ var ErrPortConflict = errors.New("host port already in use")
 // not in the request, and a masked 500 would hide which directory it is.
 var ErrMountSourceMissing = errors.New("the container engine cannot see a mounted host path")
 
+// BuildFailedError is a build that failed because of what it was given — the
+// Dockerfile is missing or invalid, or one of its steps exited non-zero — as
+// opposed to the server failing to run it. Its message is the builder's own,
+// about the caller's project, so internal/api reports it (422) instead of
+// masking it as a server fault: "internal error" for a missing Dockerfile
+// sends the author to the server logs for a fix that belongs in their repo.
+// Match it with errors.Is(err, ErrBuildFailed).
+type BuildFailedError struct{ Msg string }
+
+func (e *BuildFailedError) Error() string { return e.Msg }
+
+// Is makes errors.Is(err, ErrBuildFailed) true for any BuildFailedError.
+func (e *BuildFailedError) Is(target error) bool { return target == ErrBuildFailed }
+
+// ErrBuildFailed is the sentinel BuildFailedError matches.
+var ErrBuildFailed = errors.New("build failed")
+
 // ImageID and ContainerID are opaque, engine-assigned identifiers.
 type (
 	ImageID     string

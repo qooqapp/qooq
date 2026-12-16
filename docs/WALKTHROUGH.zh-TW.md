@@ -2,28 +2,30 @@
 
 [English](WALKTHROUGH.md) | 繁體中文
 
-*從零到「push 完就自動部署」，每一步都有「你應該看到什麼」。約 10 分鐘。*
+*從什麼都沒裝，到「push 完就自動部署」，每一步都有「你應該看到什麼」。約 10 分鐘。*
 
-> 想要自動版：`make smoke`（約 1 分鐘，跑的是第一到三關）。
-> 手動走的價值在於你會看到中間狀態——build 從 `never` 到 `success`、endpoints 怎麼變。
->
 > 欄位參考見 [DEPLOY-CONFIG.md](DEPLOY-CONFIG.zh-TW.md)；完整操作見 [USAGE.md](USAGE.zh-TW.md)。
 
 ## 準備
 
-```bash
-# 從原始碼跑的話先 build（兩個 repo 要並排 checkout）
-make build && make -C ../qooq-cli workspace build
-alias qooq=$(cd ../qooq-cli/bin && pwd)/qooq
+**Docker。** Mac 上打開 Docker Desktop 或 OrbStack。Linux 上如果還沒有 Docker：
 
-# 裝了 release 的話，qooq 已經在 PATH 上，跳過上面
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER     # 之後要登出再登入，否則 `docker ps` 會說 "permission denied"
 ```
 
-需要 docker 有在跑（Docker Desktop / OrbStack 開著）。
+繼續之前，`docker ps` 要能不報錯地執行。
+
+**qooq。** 一行裝好 CLI 和兩個 daemon：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh
+```
 
 ---
 
-## 第一關：daemon 活著嗎（10 秒）
+## 第一關：啟動 qooq（10 秒）
 
 ```bash
 qooq up
@@ -37,157 +39,152 @@ qooqd          :7777  up
 qooq-watcher   :7778  up
 ```
 
-`qooq up` 是 idempotent 的，已經在跑就不會重起。state（資料庫、log、pid）全部在 `~/.qooq`，
-不會在你當下的目錄留檔案。
+`qooq up` 也會印出 app 會拿到的網址格式（`http://<名字>.localhost`）。它是 idempotent 的，已經在跑就不動。
+所有 state（資料庫、log）都在 `~/.qooq`，不會在你當下的目錄寫任何東西。
 
-**起不來的話**它會把 daemon 的 log 尾巴印出來，原因通常就在那幾行裡。
+**起不來的話**，訊息會說原因和該跑什麼——Linux 上通常就是上面 docker 群組那一步。
 
-## 第二關：不碰 git，直接部署一個 image（30 秒）
-
-```bash
-qooq component deploy --name hello --image nginx:alpine --port 8082:80
-qooq component get hello
-```
-
-**看 `endpoints:` 那行**——它是 `http://<你的區網IP>:8082`，不是 `localhost`。
-這是刻意的：那個位址**同網段的手機也打得開**，可以拿手機試一次。
+## 第二關：第一次部署（30 秒）
 
 ```bash
-curl http://<那個位址>       # nginx 歡迎頁
-qooq component logs hello    # 看 log
-qooq component rm hello      # 收掉
+mkdir hello && cd hello
+echo '<h1>hello from qooq</h1>' > index.html
+qooq deploy .
 ```
 
-## 第三關：GitOps 全鏈（核心）
+不用設定檔：qooq 看到 `index.html`，就用 nginx 服務它。第一次比較久，因為要拉 nginx image。最後會印出：
 
-這關才是 qooq 在做的事：**你只管 push，部署自己會發生**。
+```
+deployed: http://hello.localhost, http://hello.192.168.1.50.nip.io, http://192.168.1.50:19000
+```
 
-先用 [`static-web`](../examples/static-web/) 範例做一個小 Git repo 給它盯（已經有寫好的 `qooq.yaml`）。
-watcher 輪詢的是 bare repo，所以工作目錄要 push 到旁邊的一個 bare repo：
+- **`hello.localhost`**：在這台機器的瀏覽器直接打開，不用改 hosts、不用設 DNS。
+- **`hello.<區網IP>.nip.io`**：同網段的手機或別台電腦也打得開，一樣不用設定。
+
+改點東西再部署一次——同一個指令、同一個網址：
 
 ```bash
-git clone --depth 1 https://github.com/qooqapp/qooq ~/qooq-src   # 已經有原始碼就跳過
-cp -R ~/qooq-src/examples/static-web ~/qooq-demo
-cd ~/qooq-demo
-git init -q -b main && git add -A && git commit -qm "first version"
-git clone -q --bare . ~/qooq-demo.git
-git remote add origin ~/qooq-demo.git && git push -q -u origin main
+echo '<h1>changed</h1>' > index.html
+qooq deploy .
 ```
 
-再讓 qooq 盯它：
+## 第三關：加一個資料庫（2 分鐘）
+
+一個從環境變數讀資料庫位址的小 Node app：
 
 ```bash
-qooq watch add --name demo \
-  --repo file://$HOME/qooq-demo.git \
-  --component demo-web --poll 10
+mkdir ~/notes && cd ~/notes
+cat > package.json <<'EOF'
+{ "name": "notes", "scripts": { "start": "node server.js" } }
+EOF
+cat > server.js <<'EOF'
+require('http').createServer((req, res) => {
+  res.end(process.env.DATABASE_URL ? 'database configured\n' : 'no database\n')
+}).listen(process.env.PORT || 3000)
+EOF
 ```
 
-盯著它 build——10 秒內會開始：
+接著要一個資料庫。整份 `qooq.yaml` 就這樣：
+
+```yaml
+version: 1
+app: notes
+services:
+  db:
+    type: postgres
+```
+
+沒有 `build:` 區塊，也不需要：qooq 會偵測怎麼 build 這個專案（這裡是 Node），跟沒有 `qooq.yaml` 時完全一樣。
+先檢查，再部署：
 
 ```bash
-qooq watch get demo
+qooq manifest validate      # qooq.yaml: ok … detected: node
+qooq deploy .
+curl http://notes.localhost # database configured
 ```
 
-`last_build_status` 會從 `never` → `building` → `success`。**失敗的話 `last_build_error`
-就在同一份輸出裡**，不用去翻 log。
+qooq 在 app 旁邊起了一個 postgres（密碼自動產生，重新部署也不會變），並把 `DATABASE_URL`、`DB_HOST`、`DB_PORT`、
+`DB_USER`、`DB_PASSWORD`、`DB_DATABASE` 給了 app。
 
-成功後：
+打錯字會在 build 之前就被抓到：`servcies:` 或 `type: postgress` 會讓 `qooq manifest validate`（以及部署）失敗，
+並提示「did you mean」。
 
-```bash
-qooq component get demo-web
-curl http://<endpoints 顯示的位址>
-```
+## 第四關：只有你知道的值（1 分鐘）
 
-### 接著是最值得看的一步
-
-改一行 code，**什麼部署指令都不下**：
-
-```bash
-cd ~/qooq-demo
-echo '<h1>我改了</h1>' > index.html
-git add -A && git commit -m "test" && git push
-
-# 等 10-30 秒
-curl http://<同一個位址>      # 內容變了
-```
-
-watcher 偵測到新 commit → clone → build image → 換掉容器。全程沒有人下指令。
-
-收掉：
-
-```bash
-qooq watch rm demo            # 連 demo-web 服務一起移除
-rm -rf ~/qooq-demo ~/qooq-demo.git
-```
-
-## 第四關：用網址取代 port
-
-```bash
-qooq down
-qooq up --ingress            # 會綁 :80
-qooq component deploy --name hello --image nginx:alpine --port 8082:80
-qooq component get hello
-```
-
-`endpoints` 現在多了兩個：
-
-```
-http://hello.localhost, http://hello.192.168.1.50.nip.io, http://192.168.1.50:8082
-```
-
-- **`hello.localhost`**：瀏覽器直接開，**零設定**——不用改 hosts、不用設 DNS。
-- **`hello.<區網IP>.nip.io`**：同網段的手機、同事的電腦都能開，一樣不用設定。
-
-本地要 https 的話（service worker、clipboard API 那些需要 secure context 的東西）：
-
-```bash
-qooq down && qooq up --ingress --ingress-tls --ingress-tls-issuer internal
-curl -k https://hello.localhost      # -k 是因為簽的人是 Caddy 內建 CA
-```
-
-**`--ingress-tls-issuer internal` 這段不能省**：預設的 `acme` 走 Let's Encrypt，
-而公用 CA 不可能替 `.localhost` 簽憑證——省略它等於本地什麼都沒開到。
-內建 CA 的代價是每台要連的裝置都得信任它的根憑證，細節見
-[USAGE.md 的 TLS 一節](USAGE.zh-TW.md#tls)。
-
-## 第五關：缺值會問你，不會爆
-
-在任何專案的 `qooq.yaml` 加一段：
+API key 屬於部署的人，不屬於 repo。在同一份 `qooq.yaml` 加上：
 
 ```yaml
 inputs:
   API_KEY:
-    description: 第三方 API 金鑰，從 xxx 後台拿
+    description: 第三方 API key，到供應商的後台拿
     required: true
     secret: true
 ```
 
-push 之後：
-
 ```bash
-qooq watch get <name>
+qooq deploy .
 ```
 
-狀態是 **`needs_input` 而不是 `failed`**，而且**完全沒有跑 build**。它會列出缺什麼、
-那是什麼用途、怎麼補：
+部署會停在 **`needs_input`，不是 `failed`**，而且什麼都還沒 build，並印出要跑的那一行指令：
 
 ```bash
-qooq watch set-input <name> API_KEY=abc123      # 補上就自動重新部署
-qooq watch set-input <name> API_KEY=@key.txt    # 從檔案讀，不進 shell history
+qooq watch set-input notes API_KEY=abc123      # 補上就自動重新部署
+qooq watch set-input notes API_KEY=@key.txt    # 或從檔案讀，不留在 shell history
 ```
 
-secret 的值在資料庫裡是加密的，API 一律回 `***`。
+之後 app 會在環境變數裡看到 `API_KEY`。只有 app 要的名字不一樣時，才需要在 `run.env` 對應
+（`run: {env: {STRIPE_SECRET_KEY: "${input.API_KEY}"}}`）。secret 的值在 qooq 的資料庫裡是加密的，API 一律顯示 `***`。
 
-## 收攤
+## 第五關：push 就部署（GitOps）
+
+`qooq deploy .` 是上傳一個資料夾。qooq 也可以改成盯著一個 git repo，每次 push 都自己部署。
+
+做一個小 repo，再在旁邊做一個 bare repo 讓 watcher 輪詢：
 
 ```bash
-qooq component ls            # 看還有什麼在跑
-qooq component rm <名字>      # 逐個收
-qooq down                    # 停 daemon（已部署的 component 不受影響）
+mkdir ~/qooq-demo && cd ~/qooq-demo
+echo '<h1>first version</h1>' > index.html
+git init -q -b main && git add -A && git commit -qm "first version"
+git clone -q --bare . ~/qooq-demo.git
+git remote add origin ~/qooq-demo.git && git push -q -u origin main
+
+qooq watch add --name demo --component demo --repo file://$HOME/qooq-demo.git --poll 10
+qooq watch get demo
 ```
 
-`qooq down` **不會**停掉你部署的 component——那些是 docker 的容器，不是 daemon 的子程序。
-下次 `qooq up` 起來會自動接管它們。
+幾秒內 `last_build_status` 會從 `never` → `building` → `success`；失敗的話 `last_build_error` 就在同一個輸出裡。
+接著改頁面，**不要跑任何部署指令**：
+
+```bash
+echo '<h1>I changed this</h1>' > index.html
+git commit -qam "test" && git push -q
+# 等 10–30 秒
+curl http://demo.localhost     # 內容變了
+```
+
+watcher 看到新 commit → clone → build → 換掉容器，中間沒有人下指令。
+
+## 第六關（選用）：這台機器上的 HTTPS
+
+需要 secure context 的東西（service worker、clipboard API）：
+
+```bash
+qooq down && qooq up --ingress-tls --ingress-tls-issuer internal
+curl -k https://hello.localhost      # -k：憑證是 Caddy 自己的 CA 簽的
+```
+
+**不要省略 `--ingress-tls-issuer internal`**：預設的 `acme` 走 Let's Encrypt，它不會簽 `.localhost`。
+內建 CA 的代價是每台連進來的裝置都要信任它的根憑證，詳見 [USAGE.md 的 TLS 一節](USAGE.zh-TW.md#tls)。
+
+## 收尾
+
+```bash
+qooq watch ls                 # 部署了哪些
+qooq watch rm demo            # 移除 target 和它的 app
+qooq down                     # 停 daemon（你的 app 繼續跑）
+```
+
+`qooq down` **不會**停掉你部署的 app——它們是容器，不是 daemon 的子程序。下次 `qooq up` 會自動接回來。
 
 ---
 
@@ -195,12 +192,13 @@ qooq down                    # 停 daemon（已部署的 component 不受影響�
 
 | 症狀 | 通常是 |
 |---|---|
-| `qooq up` 說找不到 qooqd | 沒 `make build`，或兩個 repo 沒有並排 checkout（`QOOQ_BIN_DIR` 可指定） |
-| `qooq up` 說 docker 沒回應 | Docker Desktop / OrbStack 沒開 |
-| `watch get` 是 `failed` | 看同一份輸出的 `last_build_error` |
-| `watch get` 是 `needs_input` | 不是壞掉，是缺值——見第五關 |
-| endpoints 的位址連不到 | 網卡偵測猜錯（VPN、多網卡），起 daemon 時加 `-advertise-host` |
-| ingress 網址回 502 | component 還沒 Running，或還沒接上 ingress 網路（下一次 sweep 會自動補） |
-| build 成功但容器起來就死、log 只有一兩行 | app 寫檔的路徑沒被 volume 蓋到，或 `USER <非 root>` 沒權限——見 [DEPLOY-CONFIG 的 Files 與 Volumes](DEPLOY-CONFIG.zh-TW.md#files-與-volumes) |
+| Linux 上 `qooq up` 說 permission denied | 你的帳號還不在 `docker` 群組：`sudo usermod -aG docker $USER`，然後登出再登入 |
+| Linux 上 `qooq up` 說 docker 沒在跑 | `sudo systemctl start docker` |
+| Mac 上 `qooq up` 說 docker 沒回應 | Docker Desktop / OrbStack 沒開 |
+| `deploy failed: …` | 後面那句就是原因；有 build 輸出時，`qooq watch build-log <名字>` 看完整內容 |
+| `qooq manifest validate` 說 `no build: section` | 專案沒有 Dockerfile，也沒有 qooq 認得的檔案；加一個 Dockerfile 或 `build: {template: …}` |
+| 狀態是 `needs_input` | 沒壞，是缺值。見第四關 |
+| app 的網址回 502 | app 還沒起來，或聽的 port 跟 qooq 以為的不同；看 `qooq watch logs <名字>` |
+| build 成功但容器一啟動就死 | app 寫入的路徑沒有 volume，或 `USER <非 root>` 沒權限。見 [DEPLOY-CONFIG 的 Files 與 Volumes](DEPLOY-CONFIG.zh-TW.md#files-與-volumes) |
 
 更多見 [USAGE.md 的常見問題](USAGE.zh-TW.md#常見問題)。

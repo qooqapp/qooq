@@ -1,15 +1,20 @@
 FROM python:{{.python_version}}-slim
 WORKDIR /app
-# Whichever dependency files exist (the globs let either be missing). Copied
-# before the source so editing code does not reinstall every package.
-COPY requirements*.txt pyproject.toml* ./
+# Whichever dependency files exist, copied before the source so editing code
+# does not reinstall every package. A COPY whose sources all match nothing
+# fails, and a single-file app has neither; the generated Dockerfile itself is
+# always in the build context, so listing it keeps the COPY valid either way.
+COPY requirements*.txt pyproject.toml* Dockerfile.qooq-generated ./
 # requirements.txt when there is one; otherwise [project].dependencies from
 # pyproject.toml (uv, poetry 2, hatch, pdm all write them there), installed
-# with uv so no build backend has to package the project first.
+# with uv so no build backend has to package the project first; with neither,
+# a standard-library app has nothing to install.
 RUN if [ -f requirements.txt ]; then \
       pip install --no-cache-dir -r requirements.txt; \
-    else \
+    elif [ -f pyproject.toml ]; then \
       pip install --no-cache-dir uv && uv pip install --system --no-cache -r pyproject.toml; \
+    else \
+      echo "no requirements.txt or pyproject.toml: nothing to install"; \
     fi
 COPY . .
 EXPOSE {{.port}}

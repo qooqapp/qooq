@@ -224,11 +224,43 @@ func (w *Watcher) removeComponentData(ref componentRef) {
 		return
 	}
 	if err := os.RemoveAll(dir); err != nil {
-		w.log.Warn("could not delete the data of a removed component",
-			zap.String("component", ref.String()), zap.String("dir", dir), zap.Error(err))
+		// Typically a database's files, owned by the container's own user
+		// (postgres is uid 70), which the watcher may not delete. Left where
+		// it is, a project recreated under the same name finds that data,
+		// ignores its newly generated password, and the app gets "password
+		// authentication failed". Moving the directory only needs write
+		// access to its parent, which is the watcher's own.
+		trashed, mvErr := w.trashComponentData(ref, dir)
+		if mvErr != nil {
+			w.log.Error("could not delete or move aside the data of a removed component; a project deployed again under this name will find it",
+				zap.String("component", ref.String()), zap.String("dir", dir), zap.Error(err), zap.NamedError("move_error", mvErr))
+			return
+		}
+		w.log.Warn("moved the data of a removed component aside: it is owned by the container's user, so qooq could not delete it. It is old data nothing uses; remove it with sudo rm -rf when you no longer need it",
+			zap.String("component", ref.String()), zap.String("moved_to", trashed), zap.Error(err))
 		return
 	}
 	w.log.Info("deleted the data of a removed component", zap.String("component", ref.String()))
+}
+
+// trashDirName is where data that could not be deleted is moved, directly
+// under mounts.dir. The leading dot keeps it apart from namespaces (DNS
+// labels cannot start with one), so no component, volume or usage figure ever
+// resolves into it; nothing prunes it either — what is in it is data, and
+// only a person decides it is garbage.
+const trashDirName = ".trash"
+
+// trashComponentData renames dir to mounts.dir/.trash/<ns>/<name>.<time>.
+func (w *Watcher) trashComponentData(ref componentRef, dir string) (string, error) {
+	parent := filepath.Join(w.mountsDir, trashDirName, ref.namespace)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(parent, ref.name+"."+time.Now().UTC().Format("20060102T150405.000000000Z"))
+	if err := os.Rename(dir, dest); err != nil {
+		return "", err
+	}
+	return dest, nil
 }
 
 // errServiceStillDeclared refuses to delete a service the manifest declares:

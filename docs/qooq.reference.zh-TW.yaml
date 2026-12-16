@@ -84,7 +84,8 @@ services:
 # ---------------------------------------------------------------------------
 # 省略整塊 = 用 repo 根目錄的 Dockerfile。
 build:
-  dockerfile: docker/Dockerfile  # Dockerfile 位置（預設 `Dockerfile`）。
+  dockerfile: docker/Dockerfile  # Dockerfile 位置。整個 build: 區塊都沒寫時由 qooq 偵測
+                                 # （repo 有 Dockerfile 就用，否則套模板），跟沒有 qooq.yaml 一樣。
                                  # **專案自帶 Dockerfile 時優先用它**，別套模板。
                                  # 與 template 互斥。
   context: .                     # build context 子目錄，預設 repo 根（monorepo 用）
@@ -239,6 +240,7 @@ inputs:
     default: ${host}            # 有預設就永遠不算缺；default 本身也會插值
 
 # 引用方式：${input.STRIPE_KEY}。沒宣告的名字引用不到（報 unknown reference）。
+# manifest 任何地方都沒引用的 input 會以同名環境變數交給 app（STRIPE_KEY=...）。
 # 值存在 target 上不在 repo 裡，所以同一份 repo 部署成兩個 target 可以各有各的值。
 
 # ---------------------------------------------------------------------------

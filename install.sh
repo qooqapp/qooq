@@ -282,6 +282,43 @@ case ":${PATH}:" in
      say "  export PATH=\"${PREFIX}:\$PATH\"" ;;
 esac
 
+# qooq runs apps in containers. Said now, not left for `qooq up` to discover:
+# on a fresh Linux box the engine install plus the docker-group re-login is the
+# longest step of the whole first run, and knowing it is coming saves a detour.
+# docker_answers runs `docker ps` with a 5-second limit, in plain sh: a hung
+# socket must not stall the installer, and `timeout` is not on every system.
+docker_answers() {
+  docker ps >/dev/null 2>&1 &
+  dpid=$!
+  ( sleep 5; kill "$dpid" 2>/dev/null ) >/dev/null 2>&1 &
+  wpid=$!
+  wait "$dpid" 2>/dev/null
+  drc=$?
+  kill "$wpid" 2>/dev/null
+  return "$drc"
+}
+if command -v docker >/dev/null 2>&1; then
+  if ! docker_answers; then
+    say ""
+    say "note: docker is installed but \`docker ps\` fails (or did not answer in 5 seconds) for you."
+    if [ "$(uname -s)" = "Linux" ]; then
+      say "  if it says permission denied:  sudo usermod -aG docker \$USER   then log out and back in"
+      say "  if the daemon is not running:  sudo systemctl start docker"
+    else
+      say "  start Docker Desktop or OrbStack, then run qooq up."
+    fi
+  fi
+elif ! command -v podman >/dev/null 2>&1; then
+  say ""
+  say "note: no docker (or podman) found, and qooq needs one to run your apps."
+  if [ "$(uname -s)" = "Linux" ]; then
+    say "  curl -fsSL https://get.docker.com | sh"
+    say "  sudo usermod -aG docker \$USER      # then log out and back in"
+  else
+    say "  install Docker Desktop (https://www.docker.com/products/docker-desktop/) or OrbStack (https://orbstack.dev)"
+  fi
+fi
+
 say ""
 say "next:  qooq up        # start the daemons (needs docker running)"
 say "       qooq status    # check on them"

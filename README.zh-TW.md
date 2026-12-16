@@ -35,6 +35,14 @@ qooq 會判斷專案類型、建置、用容器跑起來、確認網址真的打
   `podman ps` 要能正常執行（Linux 上還要 `systemctl --user enable --now podman.socket`）
 - Windows：請用 WSL2，AI agent 也要在 WSL2 裡執行（部署 skill 的腳本是 bash）
 
+Linux 上還沒有 Docker？下面兩行會裝好 Docker Engine 並讓你的帳號能用它（第二行之後要登出再登入，
+否則 `docker ps` 會回 "permission denied"）：
+
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+```
+
 ## 快速開始
 
 ### 1. 安裝
@@ -69,7 +77,8 @@ qooq deploy .
 第一個網址在這台電腦上用，第二個給同一個網路裡的其他裝置用。
 改完程式再跑一次就會更新；內容沒變就不會重新建置。
 
-**也可以交給 AI agent。** 安裝 skill 後，在專案目錄開一個新的對話，請它部署：
+**也可以交給 AI agent。** 安裝 skill 後，在專案目錄開一個新的對話，請它部署。它跑的就是同一個
+`qooq deploy .`，接著自己打開網址，回應 2xx 才回報成功；想要 push 就自動重新部署，跟它說一聲，它會改設定成 GitOps：
 
 ```bash
 qooq skill install qooq-deploy                 # Claude Code

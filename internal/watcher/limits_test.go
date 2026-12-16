@@ -1,6 +1,10 @@
 package watcher
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -153,5 +157,97 @@ func TestALowDiskRefusalIsNotTheRepositorysFault(t *testing.T) {
 	// A message of another shape is kept whole rather than lost.
 	if got := lowDiskFigures("disk nearly full"); got != "disk nearly full" {
 		t.Errorf("lowDiskFigures of an unknown shape = %q", got)
+	}
+}
+
+// qooqd now reports a build the project broke as 422 with the reason; the
+// summary is that reason, not "internal error", and the 137 hint still applies.
+func TestA422BuildFailureSaysWhy(t *testing.T) {
+	err := buildFailure(&client.APIError{StatusCode: 422, Message: "build image: Cannot locate specified Dockerfile: Dockerfile"})
+	if got := err.Error(); got != "build failed: Cannot locate specified Dockerfile: Dockerfile" {
+		t.Errorf("message = %q", got)
+	}
+	if isNotTheRepository(notTheDaemon(err)) {
+		t.Error("a project that does not build is the repository's problem and must count")
+	}
+	killed := buildFailure(&client.APIError{StatusCode: 422, Message: "build image: x",
+		BuildLog: "The command '/bin/sh -c make' returned a non-zero code: 137\n"})
+	if !strings.Contains(killed.Error(), "137 means the step was killed") {
+		t.Errorf("message = %q", killed.Error())
+	}
+}
+
+// A build qooqd refuses before printing anything (no Dockerfile) still leaves
+// something for `qooq watch build-log`: the reason. Otherwise the command the
+// CLI suggests answers "has not been built yet" for a build that just failed.
+func TestARefusedBuildLeavesItsReasonAsTheBuildLog(t *testing.T) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/images/build") {
+			_, _ = io.Copy(io.Discard, r.Body)
+			rw.Header().Set("Content-Type", "application/json")
+			rw.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = rw.Write([]byte(`{"error":"build image: Cannot locate specified Dockerfile: Dockerfile"}`))
+			return
+		}
+		rw.WriteHeader(http.StatusNotFound)
+		_, _ = rw.Write([]byte(`{"error":"not found"}`))
+	}))
+	defer daemon.Close()
+
+	w := giveUpWatcher(t)
+	w.client = client.New(daemon.URL)
+	tg := &Target{Name: "app", ComponentName: "app", RepoURL: newRepoWith(t, map[string]string{"f.txt": "x"}), Branch: "master", ManifestPath: "-"}
+	if err := createTarget(w.db, tg); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	err := w.runPipeline(context.Background(), tg)
+	if err == nil || !strings.Contains(err.Error(), "Cannot locate specified Dockerfile") {
+		t.Fatalf("err = %v, want the daemon's reason", err)
+	}
+	var stored Target
+	if err := w.db.First(&stored, tg.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stored.LastBuildLog, "Cannot locate specified Dockerfile") {
+		t.Errorf("build log = %q, want the refusal's reason", stored.LastBuildLog)
+	}
+}
+
+// A build whose step fills the disk (or just prints the words) is the
+// repository's failure: counted toward give-up, not waved through as "the
+// machine is full" — or a repo could keep the node busy for ever.
+func TestADiskFullBuildStepCountsTowardGiveUp(t *testing.T) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/images/build") {
+			_, _ = io.Copy(io.Discard, r.Body)
+			rw.Header().Set("Content-Type", "application/json")
+			rw.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = rw.Write([]byte(`{"error":"build image: write /x: no space left on device (the disk is full)","build_log":"Step 2/3 : RUN dd if=/dev/zero of=/big\nwrite /x: no space left on device\n"}`))
+			return
+		}
+		rw.WriteHeader(http.StatusNotFound)
+		_, _ = rw.Write([]byte(`{"error":"not found"}`))
+	}))
+	defer daemon.Close()
+
+	w := giveUpWatcher(t)
+	w.client = client.New(daemon.URL)
+	tg := &Target{Name: "app", ComponentName: "app", RepoURL: newRepoWith(t, map[string]string{"f.txt": "x"}), Branch: "master", ManifestPath: "-"}
+	if err := createTarget(w.db, tg); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	err := w.runPipeline(context.Background(), tg)
+	if err == nil || !strings.Contains(err.Error(), "no space left on device") {
+		t.Fatalf("err = %v", err)
+	}
+	if isNotTheRepository(err) {
+		t.Fatal("a build step that filled the disk must count against the repository")
+	}
+	if strings.Contains(err.Error(), "paused for everyone") {
+		t.Errorf("not the low-disk gate: %v", err)
+	}
+	w.recordFailure(tg, err)
+	if tg.ConsecutiveFailures != 1 {
+		t.Errorf("consecutive failures = %d, want 1", tg.ConsecutiveFailures)
 	}
 }

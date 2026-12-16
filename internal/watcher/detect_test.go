@@ -1,6 +1,7 @@
 package watcher
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -384,5 +385,95 @@ func TestGeneratedManifestPublishesPortsOnlyWhenAsked(t *testing.T) {
 		if !strings.Contains(data, tc.want) {
 			t.Errorf("publish=%v: want %s in\n%s", tc.publish, tc.want, data)
 		}
+	}
+}
+
+// resolveAndComplete is the pipeline's own sequence for a repo's manifest.
+func resolveAndComplete(w *Watcher, target *Target, repo string) (*manifest, error) {
+	mf, err := w.resolveManifest(target, repo)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.completeManifestBuild(target, mf, repo); err != nil {
+		return nil, err
+	}
+	return mf, nil
+}
+
+// A qooq.yaml that only adds a database says nothing about building, so it
+// must build the way the same repo with no qooq.yaml would: detected as Node,
+// not "the root Dockerfile" a Node app does not have.
+func TestServicesOnlyManifestStillDetectsTheBuild(t *testing.T) {
+	w := testWatcherWithDB(t)
+	target := &Target{Name: "notes", ComponentName: "notes", ManifestPath: "qooq.yaml", Dockerfile: "Dockerfile", PublishDetectedPorts: true}
+	if err := w.db.Create(target).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := writeRepo(t, map[string]string{
+		"qooq.yaml":    "version: 1\napp: notes\nservices:\n  db:\n    type: postgres\n",
+		"package.json": `{"name":"notes","scripts":{"start":"node server.js"}}`,
+		"server.js":    "require('http').createServer().listen(3000)\n",
+	})
+
+	mf, err := resolveAndComplete(w, target, repo)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if mf.Build.Template != "node" || mf.Build.Dockerfile != "" {
+		t.Errorf("build = %+v, want the node template detection picks", mf.Build)
+	}
+	if len(mf.Run.Ports) != 1 || mf.Run.Ports[0] != "auto:3000" {
+		t.Errorf("ports = %v, want the detected port, published as this target asks", mf.Run.Ports)
+	}
+	if _, ok := mf.Services["db"]; !ok {
+		t.Error("the manifest's own services were lost")
+	}
+	if target.GeneratedManifest != "" {
+		t.Error("a repo with its own qooq.yaml must not get a stored generated manifest")
+	}
+}
+
+// When detection finds nothing either, the deploy says what to add instead of
+// failing later in docker with "Cannot locate specified Dockerfile". Run
+// through the real pipeline: the check has to be on the path a deploy takes.
+func TestServicesOnlyManifestWithNothingToBuildFailsPlainly(t *testing.T) {
+	err := runUntilRefused(t, "version: 1\napp: app\nservices:\n  db:\n    type: postgres\n", "", "")
+	if err == nil || !strings.Contains(err.Error(), "no build: section") || !strings.Contains(err.Error(), "template") {
+		t.Fatalf("err = %v, want a plain 'no build: section … add one of' message", err)
+	}
+	if isNotTheRepository(err) {
+		t.Errorf("a repo that cannot be built is the repository's problem: %v", err)
+	}
+}
+
+// A qooq.yaml with no build: section next to a root Dockerfile keeps building
+// it with exactly the ports it lists — no EXPOSE-derived port appears on
+// upgrade.
+func TestNoBuildSectionKeepsRootDockerfile(t *testing.T) {
+	w := testWatcherWithDB(t)
+	target := &Target{Name: "x", ComponentName: "x", ManifestPath: "qooq.yaml", Dockerfile: "Dockerfile"}
+	repo := writeRepo(t, map[string]string{
+		"qooq.yaml":    "version: 1\napp: x\n",
+		"Dockerfile":   "FROM alpine\nEXPOSE 9000\n",
+		"package.json": `{"name":"x","scripts":{"start":"node a.js"}}`,
+	})
+	mf, err := resolveAndComplete(w, target, repo)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if mf.Build.Dockerfile != "Dockerfile" || mf.Build.Template != "" {
+		t.Errorf("build = %+v, want the root Dockerfile", mf.Build)
+	}
+	if len(mf.Run.Ports) != 0 {
+		t.Errorf("ports = %v, want none added", mf.Run.Ports)
+	}
+}
+
+// A deploy blocked on a missing value says so before anything about its build.
+func TestMissingInputsWinOverNothingToBuild(t *testing.T) {
+	err := runUntilRefused(t, "version: 1\napp: app\ninputs:\n  API_KEY:\n    required: true\n", "", "")
+	var ni errNeedsInput
+	if !errors.As(err, &ni) {
+		t.Fatalf("err = %v, want needs_input", err)
 	}
 }

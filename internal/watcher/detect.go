@@ -40,7 +40,10 @@ func (w *Watcher) resolveManifest(t *Target, dir string) (*manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mf != nil || t.ManifestPath == "-" {
+	if mf != nil {
+		return mf, nil
+	}
+	if t.ManifestPath == "-" {
 		return mf, nil
 	}
 
@@ -83,4 +86,28 @@ func (w *Watcher) resolveManifest(t *Target, dir string) (*manifest, error) {
 		zap.String("target", t.Name), zap.String("detected", d.Kind),
 		zap.Strings("notes", d.Notes))
 	return parsed, nil
+}
+
+// completeManifestBuild lets detection decide the build of a repo's own
+// qooq.yaml when it does not say how to build — one that only declares
+// services or inputs — exactly as it would with no qooq.yaml at all.
+//
+// It runs after resolveManifest rather than inside it so that a manifest the
+// node refuses outright (a tenant naming its own domain) is refused for that,
+// not for something about its build. An operator-chosen context directory is
+// itself an answer to "how is this built", so it keeps meaning what it did.
+func (w *Watcher) completeManifestBuild(t *Target, mf *manifest, dir string) error {
+	if mf == nil || t.ContextSubdir != "" {
+		return nil
+	}
+	d, err := qm.CompleteBuild(mf, dir, t.ComponentName, t.Dockerfile, t.PublishDetectedPorts)
+	if err != nil {
+		return err
+	}
+	if d != nil {
+		w.log.Info("qooq.yaml has no build: section, detected how to build it",
+			zap.String("target", t.Name), zap.String("detected", d.Kind),
+			zap.Strings("notes", d.Notes))
+	}
+	return nil
 }

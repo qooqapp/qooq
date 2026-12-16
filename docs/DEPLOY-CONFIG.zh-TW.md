@@ -41,7 +41,7 @@
 
 - **位置**：repo 根目錄的 `qooq.yaml`。target 可用 `--manifest PATH` 換路徑、
   `--manifest -` 完全停用；檔案不存在＝沒有 manifest，行為與純 deploy_spec 部署相同。
-- **未知欄位容忍**：多寫的 key 會被忽略，不會炸。
+- **未知的頂層 key 會被拒絕**，並提示「did you mean」（`servcies:` → `services`）：否則打錯的區塊名會被默默忽略。`x-` 開頭的 key 例外（給 YAML anchor 用）。區塊*裡面*的未知 key 仍然忽略。
 - **只有 `version` 是必填**：其餘欄位全部選填，不寫就用預設值（各表的「必填」欄
   標得很清楚）——一份只有五行 general 欄位的 qooq.yaml 就能部署。
 
@@ -103,7 +103,7 @@ build:
 
 ### Build
 
-省略時的預設值：用 repo 根目錄的 `Dockerfile` 建置。
+省略時的預設值：由 qooq 偵測怎麼 build，跟 repo 沒有 `qooq.yaml` 時完全一樣——repo 有自己的 Dockerfile 就用它，否則依認得的類型（Node、Go、Python、靜態檔…）套內建模板。所以只寫了 `services:` 或 `inputs:` 的 `qooq.yaml` 一樣能 build。沒有 Dockerfile、也沒有認得的東西時，`qooq manifest validate` 和部署會以「no build: section」失敗，並列出可用的模板。
 
 > [!NOTE]
 > **repo 裡同時有 `Dockerfile` 與 `qooq.yaml` 時兩個都會用，各管一半**：Dockerfile 決定**怎麼建**
@@ -142,7 +142,7 @@ build:
 | `run.files` | []mount | | 掛進容器的設定檔／目錄，**預設唯讀**。見下節 |
 | `run.volumes` | []mount | | 可持久化的讀寫目錄（資料）。見下節 |
 
-**環境變數優先序**（低 → 高）：`services` 自動注入 → `run.env_file`（依序） →
+**環境變數優先序**（低 → 高）：`services` 自動注入 → manifest 完全沒引用的 `inputs` → `run.env_file`（依序） →
 `run.env` → operator 的 `deploy_spec.env`。
 
 ### Files 與 Volumes
@@ -442,6 +442,8 @@ CLI 也吃：`qooq component deploy --name web --image nginx --port auto:80`。
 target 停在 `last_build_status: needs_input`（**不會跑任何 build**），
 `qooq watch get <target>` 印出缺哪些、各是什麼用途，補上就自動重新部署。
 
+`inputs:` 必須是以名稱為 key 的 map；清單寫法 `inputs: [API_KEY]` 會被拒絕，並在錯誤訊息中示範 map 寫法（只有名稱的項目什麼都不會問使用者）。
+
 ```yaml
 inputs:
   STRIPE_KEY:
@@ -469,6 +471,11 @@ run:
 
 引用一律是 `${input.<NAME>}`。**沒宣告的名字引用不到**（報 unknown reference）——
 宣告區塊是權威來源，不是註解。
+
+**manifest 裡任何地方都沒引用的 input，會以同名環境變數交給 app**（上例的 `PUBLIC_HOST` 若沒被對應就會這樣），所以 app 讀 `API_KEY`
+時，宣告 `API_KEY` 就夠了。只有要改名或組出別的值時才在 `run.env` 對應，像 `STRIPE_SECRET_KEY` 和 `PUBLIC_BASE`；
+在任何地方（`run.env`、`run.command`、service 的密碼或 env、掛載、health）引用過的 input 不會再以原名重複設定，services 注入的變數（如 `DATABASE_URL`）也不會被蓋掉。沒有值的 input（選填、沒補、沒預設）保持未設定。
+同名時 `env_file` 與 `run.env` 優先於自動帶入的 input。
 
 怎麼給值：
 

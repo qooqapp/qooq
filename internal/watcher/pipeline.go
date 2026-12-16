@@ -353,6 +353,11 @@ func (w *Watcher) runPipeline(ctx context.Context, t *Target) error {
 		if missing := missingInputs(mf.Inputs, inputVals); len(missing) > 0 {
 			return needsInput(missingInputsError(t.Name, mf.Inputs, missing))
 		}
+		// After the inputs: a deploy waiting for a value says so first, and
+		// the build question is asked once there is something to build.
+		if err := w.completeManifestBuild(t, mf, dir); err != nil {
+			return fmt.Errorf("qooq.yaml: %w", err)
+		}
 
 		wantRuntime := mf.Requests.Runtime
 		if wantRuntime == "" {
@@ -486,8 +491,17 @@ func (w *Watcher) runPipeline(ctx context.Context, t *Target) error {
 		// the only place the output exists, and a failed build's output is the
 		// answer to the question the failure raises. LastBuildError keeps its
 		// one-line summary; this is the rest of it.
-		w.recordBuildLog(t, client.BuildLogOf(err))
-		return buildFailure(notTheDaemon(err))
+		failure := buildFailure(notTheDaemon(err))
+		logText := client.BuildLogOf(err)
+		if logText == "" {
+			// Refused before printing anything (no Dockerfile, a full disk):
+			// the reason is the only output there is. Stored so `build-log`
+			// answers with it instead of "has not been built yet", which is
+			// what the person was just told to run.
+			logText = failure.Error() + "\n"
+		}
+		w.recordBuildLog(t, logText)
+		return failure
 	}
 	// Kept on success too. "It built, but what did it actually do?" is a real
 	// question — a stale layer cache, a dependency resolving to something
@@ -615,7 +629,9 @@ func buildFailure(err error) error {
 	// the reason is the last thing the build printed — "The command … returned
 	// a non-zero code: 3" — so that line is the message (measured: the
 	// summary said only "build failed: internal error").
-	if last := lastLine(api.BuildLog); api.StatusCode >= 500 && last != "" {
+	// A 422 is a build the daemon reports as the project's failure; its log's
+	// last line is the same reason, and gets the same 137 explanation.
+	if last := lastLine(api.BuildLog); (api.StatusCode >= 500 || api.StatusCode == http.StatusUnprocessableEntity) && last != "" {
 		// 137 is SIGKILL, and in a build that is almost always the memory
 		// limit — but the line only says "code: 137" (measured with
 		// -build-memory 512m: killed at 490 MB with nothing else said).
@@ -624,7 +640,9 @@ func buildFailure(err error) error {
 		}
 		return &wordedError{err: err, msg: "build failed: " + last}
 	}
-	return &wordedError{err: err, msg: "build failed: " + api.Message}
+	// qooqd's adapter prefixes "build image: ", which after "build failed: "
+	// only repeats itself.
+	return &wordedError{err: err, msg: "build failed: " + strings.TrimPrefix(api.Message, "build image: ")}
 }
 
 // ansiEscape matches terminal colour codes, which a build's output has.

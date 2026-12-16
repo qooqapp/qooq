@@ -42,7 +42,7 @@ English | [繁體中文](DEPLOY-CONFIG.zh-TW.md)
 - **Location**: `qooq.yaml` at the repo root. A target can switch the path with `--manifest PATH`
   or disable it entirely with `--manifest -`; if the file does not exist there is no manifest, and
   behavior is identical to a pure deploy_spec deployment.
-- **Unknown fields are tolerated**: extra keys are ignored and do not cause errors.
+- **Unknown top-level keys are rejected**, with a "did you mean" hint (`servcies:` → `services`): a misspelled section would otherwise be ignored without a word. Keys starting with `x-` are allowed (for YAML anchors). Unknown keys *inside* a section are still ignored.
 - **Only `version` is required**: every other field is optional and falls back to its default when
   omitted (the "Required" column in each table is explicit about this) — a qooq.yaml with just five
   general fields can already be deployed.
@@ -109,7 +109,7 @@ Every table has a "Required" column: **blank = optional**. The only truly requir
 
 ### Build
 
-Default when omitted: build using the `Dockerfile` at the repo root.
+Default when omitted: qooq detects how to build the project, exactly as it does for a repo with no `qooq.yaml` — the repo's own Dockerfile when it has one, otherwise a built-in template for what it recognizes (Node, Go, Python, static files, …). So a `qooq.yaml` that only declares `services:` or `inputs:` still builds. When there is no Dockerfile and nothing recognizable, `qooq manifest validate` and the deploy fail with "no build: section" and the list of templates.
 
 > [!NOTE]
 > **When a repo has both a `Dockerfile` and a `qooq.yaml`, both are used, each handling half**: the Dockerfile decides **how to build**
@@ -148,7 +148,7 @@ Default when omitted: use the image's built-in start command and publish no port
 | `run.files` | []mount | | Config files/directories mounted into the container, **read-only by default**. See the next section |
 | `run.volumes` | []mount | | Persistent read-write directories (data). See the next section |
 
-**Environment variable precedence** (low → high): `services` auto-injection → `run.env_file` (in order) →
+**Environment variable precedence** (low → high): `services` auto-injection → `inputs` the manifest never references → `run.env_file` (in order) →
 `run.env` → the operator's `deploy_spec.env`.
 
 ### Files and Volumes
@@ -448,6 +448,8 @@ With a declaration, the behavior on a missing value changes from **deployment fa
 the target stops at `last_build_status: needs_input` (**no build is run**),
 `qooq watch get <target>` prints what is missing and what each is for, and filling it in redeploys automatically.
 
+`inputs:` must be a map keyed by name; the list form `inputs: [API_KEY]` is rejected with an error showing the map form (a bare name would ask for nothing).
+
 ```yaml
 inputs:
   STRIPE_KEY:
@@ -475,6 +477,13 @@ run:
 
 References are always `${input.<NAME>}`. **Undeclared names cannot be referenced** (unknown reference error) —
 the declaration block is the authoritative source, not a comment.
+
+**An input the manifest references nowhere reaches the app as an environment variable of the same name** (`PUBLIC_HOST`
+above would, if the example did not map it), so declaring `API_KEY` is enough for an app that reads `API_KEY`. Map it in
+`run.env` only to rename it or build a value around it, as `STRIPE_SECRET_KEY` and `PUBLIC_BASE` do; an input referenced
+anywhere (`run.env`, `run.command`, a service's password or env, mounts, health) is not also set under its own name, and a
+variable a service injects (such as `DATABASE_URL`) is never replaced. An input with no value (optional, not supplied, no default) stays unset.
+`env_file` and `run.env` win over an injected input of the same name.
 
 How to supply values:
 

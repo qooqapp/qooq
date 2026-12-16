@@ -824,13 +824,25 @@ paths:
           description: |
             Image built. Note: a failed Docker build can still return HTTP 200
             with the error embedded in the underlying build stream; qooqd
-            surfaces that as a 500 (see below) after detecting it server-side.
+            detects that server-side and answers 422 (see below).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/BuildResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: The build failed because of the project it was given (no Dockerfile, a step that exited non-zero). The message is the builder's own; `build_log` carries the output when there is any.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "507":
+          description: The machine is below the build free-disk threshold (-build-min-free-disk); nothing was built.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           $ref: "#/components/responses/InternalError"
 

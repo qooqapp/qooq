@@ -114,3 +114,48 @@ func TestRuntimeStateFillsServicePhaseByNamespace(t *testing.T) {
 		t.Errorf("cache phase = %q, want empty: only bob has that component", svcs[1].Phase)
 	}
 }
+
+// An input the manifest uses elsewhere (a service password, run.command) is
+// not copied into the app's environment as well, and an injected input never
+// replaces a variable a service provides.
+func TestInjectedInputsStayWhereTheManifestPutThem(t *testing.T) {
+	w := testWatcherWithDB(t)
+	w.client = topologyDaemon(t, nil)
+	mf := &manifest{
+		App: "web",
+		Inputs: map[string]manifestInput{
+			"DB_PW":        {Required: true, Secret: true},
+			"FLAG":         {Required: true},
+			"DATABASE_URL": {Required: true},
+			"API_KEY":      {Required: true},
+		},
+		Services: map[string]manifestService{"db": {Type: "postgres", Password: "${input.DB_PW}"}},
+		Run:      manifestRun{Command: []string{"app", "--flag=${input.FLAG}"}},
+	}
+	target := &Target{Name: "web", ComponentName: "web"}
+	stored, err := w.storeInputValues(inputValues{"DB_PW": "s3cret", "FLAG": "on", "DATABASE_URL": "postgres://elsewhere", "API_KEY": "k"}, mf.Inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.InputValues = stored
+	if err := w.db.Create(target).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	spec, err := w.applyRunConfig(context.Background(), target, mf, deploySpecFields{}, t.TempDir(), "abc1234")
+	if err != nil {
+		t.Fatalf("applyRunConfig: %v", err)
+	}
+	if _, ok := spec.Env["DB_PW"]; ok {
+		t.Error("an input used as a service password was spread into the app's environment")
+	}
+	if _, ok := spec.Env["FLAG"]; ok {
+		t.Error("an input used in run.command was also injected")
+	}
+	if spec.Env["DATABASE_URL"] == "postgres://elsewhere" || !strings.Contains(spec.Env["DATABASE_URL"], "web-db") {
+		t.Errorf("DATABASE_URL = %q, want the service's own", spec.Env["DATABASE_URL"])
+	}
+	if spec.Env["API_KEY"] != "k" {
+		t.Errorf("an input used nowhere should be injected: %v", spec.Env)
+	}
+}

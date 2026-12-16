@@ -96,7 +96,8 @@ services:
 # ---------------------------------------------------------------------------
 # Whole block omitted = use the Dockerfile at the repo root.
 build:
-  dockerfile: docker/Dockerfile  # Dockerfile location (default `Dockerfile`).
+  dockerfile: docker/Dockerfile  # Dockerfile location. With no build: section at all, qooq detects the build
+                                 # (the repo Dockerfile if any, else a template), as with no qooq.yaml.
                                  # **If the project ships its own Dockerfile, prefer it**; do not use a template.
                                  # Mutually exclusive with template.
   context: .                     # build context subdirectory, default repo root (for monorepos)
@@ -257,6 +258,7 @@ inputs:
     default: ${host}            # with a default it is never considered missing; default itself is interpolated too
 
 # Reference with ${input.STRIPE_KEY}. Undeclared names cannot be referenced (unknown reference error).
+# An input referenced nowhere in the manifest reaches the app as an env var of the same name (STRIPE_KEY=...).
 # Values live on the target, not in the repo, so the same repo deployed as two targets can have different values.
 
 # ---------------------------------------------------------------------------

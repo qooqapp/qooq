@@ -396,3 +396,46 @@ func TestNamespaceDefaultsToDefaultAndIsIdempotent(t *testing.T) {
 			client.DefaultNamespace, rec.Code, rec.Body.String())
 	}
 }
+
+// A build that fails because of the project it was given is not a server
+// fault: the reply carries the builder's own reason instead of "internal
+// error", which left the cause only in qooqd's log.
+func TestABuildFailureReachesTheCallerWithItsCause(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		err      error
+		log      string
+		wantCode int
+		wantMsg  string
+		wantLog  bool
+	}{
+		{"missing Dockerfile", fmt.Errorf("build image: %w", &runtime.BuildFailedError{Msg: "Cannot locate specified Dockerfile: Dockerfile"}),
+			"", http.StatusUnprocessableEntity, "Cannot locate specified Dockerfile", false},
+		{"failing step", &runtime.BuildFailedError{Msg: "The command '/bin/sh -c npm ci' returned a non-zero code: 1"},
+			"Step 3/5 : RUN npm ci\nnpm ERR! missing lockfile\n", http.StatusUnprocessableEntity, "non-zero code: 1", true},
+		{"disk full during a step stays the build's failure", &runtime.BuildFailedError{Msg: "write /tmp/x: no space left on device"},
+			"Step 2/5 : COPY . .\n", http.StatusUnprocessableEntity, "the disk is full", true},
+		{"a real server fault stays masked", errors.New("unexpected engine state"),
+			"", http.StatusInternalServerError, "internal error", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestService(t, &fakeRuntime{buildErr: tc.err, buildLog: tc.log})
+			req := httptest.NewRequest(http.MethodPost, "/v1/images/build?tag=app:1", strings.NewReader("tar"))
+			req.Host = "127.0.0.1:7777"
+			rec := serve(newTestHandler(svc), req)
+			if rec.Code != tc.wantCode {
+				t.Fatalf("got %d, want %d; body=%s", rec.Code, tc.wantCode, rec.Body.String())
+			}
+			var env client.ErrorResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+				t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
+			}
+			if !strings.Contains(env.Error, tc.wantMsg) {
+				t.Errorf("error = %q, want it to contain %q", env.Error, tc.wantMsg)
+			}
+			if tc.wantLog && env.BuildLog == "" {
+				t.Error("the build output should travel with the error")
+			}
+		})
+	}
+}

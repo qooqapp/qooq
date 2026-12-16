@@ -64,6 +64,14 @@ description: Nuxt SPA, ssr: false
 `, "invalid yaml")
 }
 
+func TestParseRejectsInputsAsAList(t *testing.T) {
+	src := "version: 1\napp: demo\ninputs: [API_KEY]\n"
+	parseErr(t, src, "inputs: must be a map")
+	if _, err := Parse([]byte(src)); err == nil || !strings.Contains(err.Error(), "  API_KEY:") {
+		t.Errorf("message should show the map form with the name: %v", err)
+	}
+}
+
 func TestParseRejectsUnsupportedVersion(t *testing.T) {
 	parseErr(t, "version: 2\napp: demo\n", "unsupported manifest version")
 	parseErr(t, "app: demo\n", "unsupported manifest version")

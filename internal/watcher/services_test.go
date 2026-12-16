@@ -1,10 +1,12 @@
 package watcher
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/qooqapp/qooq/pkg/client"
+	qm "github.com/qooqapp/qooq/pkg/manifest"
 )
 
 // `type: postgres` alone must be a complete declaration — that is the whole
@@ -259,5 +261,16 @@ func TestServiceUnchanged(t *testing.T) {
 				t.Errorf("a changed %s was reported as unchanged", name)
 			}
 		})
+	}
+}
+
+// pkg/manifest keeps its own list of service type names so `qooq manifest
+// validate` can check them without a daemon; the definitions live here. The
+// two lists must not drift, or validate passes a type the deploy rejects.
+func TestManifestServiceTypesMatchServiceDefaults(t *testing.T) {
+	got := append([]string(nil), qm.ServiceTypes...)
+	sort.Strings(got)
+	if want := serviceTypeNames(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("manifest.ServiceTypes = %v, serviceDefaults has %v", got, want)
 	}
 }

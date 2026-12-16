@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -103,6 +104,12 @@ func (a *Adapter) BuildImage(ctx context.Context, buildCtx io.Reader, opts runti
 
 	resp, err := a.cli.ImageBuild(ctx, buildCtx, bo)
 	if err != nil {
+		// A build the daemon cannot even start because of what it was sent —
+		// most often "Cannot locate specified Dockerfile" — is about the
+		// caller's project, not about this server.
+		if refusedBuildContext(err) {
+			return "", fmt.Errorf("build image: %w", &runtime.BuildFailedError{Msg: err.Error()})
+		}
 		return "", fmt.Errorf("build image: %w", err)
 	}
 	defer resp.Body.Close()
@@ -113,6 +120,12 @@ func (a *Adapter) BuildImage(ctx context.Context, buildCtx io.Reader, opts runti
 	var stepContainer string
 	id, err := drainBuildStreamTracking(resp.Body, opts.LogSink, &stepContainer)
 	if err != nil && ctx.Err() != nil {
+		// Whatever the stream said as it was cut off, the build was stopped,
+		// not failed by its own steps: keep the context's reason in the chain
+		// so the timeout is reported as one.
+		if errors.Is(err, runtime.ErrBuildFailed) {
+			err = fmt.Errorf("%s: %w", err.Error(), ctx.Err())
+		}
 		// The build was abandoned. Whether the daemon actually stopped is the
 		// difference between a bounded failure and one that keeps consuming the
 		// machine, so it goes in the error rather than nowhere.
@@ -154,6 +167,30 @@ func (a *Adapter) BuildImage(ctx context.Context, buildCtx io.Reader, opts runti
 		return "", errors.New("build image: no image id reported")
 	}
 	return runtime.ImageID(id), nil
+}
+
+// refusedBuildContext reports whether ImageBuild's own error is the daemon
+// rejecting the Dockerfile or context it was sent. The daemon answers most of
+// these as a plain 500 before streaming anything, so the status alone cannot
+// tell them from a real fault; the wording can (the same compromise as
+// classifyStartErr's port conflict).
+func refusedBuildContext(err error) bool {
+	if cerrdefs.IsInvalidArgument(err) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, s := range []string{
+		"cannot locate specified dockerfile",
+		"dockerfile parse error",
+		"failed to parse dockerfile",
+		"cannot be empty", // "the Dockerfile (Dockerfile) cannot be empty"
+		"unknown instruction",
+	} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // killBuildStep force-removes the container a cancelled build step was running
@@ -236,7 +273,10 @@ func drainBuildStreamTracking(r io.Reader, sink io.Writer, stepContainer *string
 			if sink != nil {
 				_, _ = io.WriteString(sink, "\n"+msgErr+"\n")
 			}
-			return "", errors.New(msgErr)
+			// An error in the stream is the build itself failing: a step
+			// that exited non-zero, a bad instruction. The builder's words,
+			// about the caller's Dockerfile.
+			return "", &runtime.BuildFailedError{Msg: msgErr}
 		}
 		if msg.Aux != nil && msg.Aux.ID != "" {
 			imageID = msg.Aux.ID
