@@ -171,6 +171,15 @@ fetch() {
     *)         curl -s  -m "$2" "$1" 2>/dev/null ;;
   esac
 }
+# not_serving：位址沒有 app 在回答。沒回應，或是 ingress 自己代答的
+# 503（app 沒在跑）／404（沒有這個 app）都算——那兩段字是 qooq 的，不是 app 的。
+not_serving() {
+  [ -z "$1" ] && return 0
+  case "$1" in
+    *"is not running right now (qooq)."*|*"No app is served at this address (qooq)."*) return 0 ;;
+  esac
+  return 1
+}
 case "$endpoint" in
   https://*) info "https 位址：不驗憑證（內建 CA 簽的憑證系統本來就不信任）" ;;
 esac
@@ -221,7 +230,7 @@ step "停止與啟動"
 down=""
 for _ in $(seq 1 20); do
   body=$(fetch "${endpoint}" 2)
-  [ -z "$body" ] && { down=yes; break; }
+  not_serving "$body" && { down=yes; break; }
   sleep 1
 done
 if [ "$down" = yes ]; then
@@ -303,7 +312,7 @@ step "移除"
 gone=""
 for _ in $(seq 1 20); do
   body=$(fetch "$endpoint" 2)
-  [ -z "$body" ] && { gone=yes; break; }
+  not_serving "$body" && { gone=yes; break; }
   sleep 1
 done
 if [ "$gone" = yes ]; then
