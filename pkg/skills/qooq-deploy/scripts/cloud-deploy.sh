@@ -35,7 +35,7 @@ login_cmd() {
   if [ -n "${QOOQ_CONTROL_ADDR:-}" ]; then
     echo "qooq auth login"
   else
-    echo "qooq auth login --control-addr https://qooqapp.com"
+    echo "qooq auth login --control-addr https://console.qooqapp.com"
   fi
 }
 

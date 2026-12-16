@@ -3,6 +3,11 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.2 — 2026-12-16
+
+- Deploy skill: qooq Cloud's address is now `https://console.qooqapp.com` in the sign-in instructions
+  (`SKILL.md`, `reference/cloud.md`, `cloud-deploy.sh`).
+
 ## v0.8.1 — 2026-12-15
 
 - Watcher: deploy history. Every finished deploy of a target (build, image deploy, rollback) is now
