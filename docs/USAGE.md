@@ -201,6 +201,12 @@ A few things worth knowing:
 - **`qooq down` does not stop the components you deployed** — those are docker containers, not child processes of the daemon.
   The next `qooq up` picks them up automatically (orphan adoption).
 - **If another process holds the port, it says so clearly** instead of pretending "already running".
+- **`qooq status` also checks Docker and free disk.** The Docker line is one of `running`, `not running`,
+  `not installed` or `no permission` (Linux: your user is not in the `docker` group), each followed by the same fix
+  `qooq up` gives. It asks the `docker` CLI, so OrbStack/Colima contexts are honoured, and gives up after 3 seconds.
+  The disk lines show free space under `$QOOQ_HOME` and, on Linux with a local Docker, Docker's data root, with a
+  warning and what to clean up when it is below `QOOQ_LOW_DISK_WARN` (default 5GiB; see
+  [DEPLOY-CONFIG](DEPLOY-CONFIG.md#low-disk-warning--low-disk-warn--qooq_low_disk_warn)). Nothing is deleted for you.
 
 > [!NOTE]
 > `qooq up` runs the **native processes**; `qooq compose` does the same thing using containers and needs this repo's
@@ -558,6 +564,7 @@ qooq deploy .             # service name: the app in qooq.yaml, otherwise the fo
   `inputs:` in `qooq.yaml`, then supply them with `qooq watch set-input <name> NAME=VALUE`.
 - If the content is identical to what is running, nothing happens; `--force` forces a rebuild.
 - Build output: `qooq watch build-log <name>`; the app's output: `qooq watch logs <name> [-f]`.
+- On a terminal it shows a short checklist; `-v` (or `qooq config set output detailed`, or `QOOQ_OUTPUT=detailed`) shows every step with its details. Piped output is the same either way.
 - A service of the same name that was already deployed via git (`qooq watch add`) cannot be used for upload; it is rejected outright with an explanation.
 - To upload to qooq Cloud, add `--cloud` (see "Sign in with `qooq auth`"); `--addr` sets the qooq Cloud address, `--account` picks the account.
 

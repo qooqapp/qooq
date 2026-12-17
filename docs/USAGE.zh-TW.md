@@ -200,6 +200,11 @@ qooq down              # 停掉兩個 daemon
 - **`qooq down` 不會停掉你部署的 component**——那些是 docker 的容器，不是 daemon 的子程序。
   下次 `qooq up` 起來會自動接管它們（孤兒認領）。
 - **port 被別人佔住時會講清楚**，而不是假裝「已經在跑了」。
+- **`qooq status` 也會檢查 Docker 與剩餘磁碟。** Docker 那一行是 `running`、`not running`、`not installed`、
+  `no permission`（Linux：你的使用者不在 `docker` 群組）其中之一，後面接著跟 `qooq up` 一樣的修法。它問的是
+  `docker` CLI，所以 OrbStack／Colima 的 context 會被尊重，最多等 3 秒。磁碟那幾行列出 `$QOOQ_HOME` 與（Linux、
+  本機 Docker 時）Docker 資料目錄的剩餘空間，低於 `QOOQ_LOW_DISK_WARN`（預設 5GiB；見
+  [DEPLOY-CONFIG](DEPLOY-CONFIG.zh-TW.md#磁碟空間不足警告low-disk-warnqooq_low_disk_warn)）時加上警告與該清什麼。不會替你刪任何東西。
 
 > [!NOTE]
 > `qooq up` 是**原生程序**的跑法；`qooq compose` 是同一件事但用容器跑，需要本 repo 的
@@ -554,6 +559,7 @@ qooq deploy .             # 服務名稱：qooq.yaml 的 app，沒有就用資�
   `qooq.yaml` 宣告成 `inputs:`，再用 `qooq watch set-input <name> NAME=VALUE` 給值。
 - 內容跟正在跑的一樣時什麼都不做；`--force` 強制重建。
 - 建置輸出：`qooq watch build-log <name>`；app 的輸出：`qooq watch logs <name> [-f]`。
+- 在終端機上顯示簡短的檢查清單；加 `-v`（或 `qooq config set output detailed`、`QOOQ_OUTPUT=detailed`）會列出每個步驟和細節。輸出導向管線時兩種模式都一樣。
 - 已經用 git（`qooq watch add`）部署的同名服務不能拿來上傳，會直接拒絕並說明。
 - 上傳到 qooq Cloud 要加 `--cloud`（見「用 `qooq auth` 登入雲端」）；`--addr` 指定 qooq Cloud 位址，`--account` 選帳號。
 

@@ -1,16 +1,19 @@
 # qooq
 
-[English](README.md) | 繁體中文
-
 **AI agent 剛寫好的專案，一個指令就部署在你自己的電腦上。**
 
-qooq 會判斷專案類型、建置、用容器跑起來、確認網址真的打得開，並讓它持續運作。
-跟 Claude Code、Codex 或 Cursor 說「部署」，就會拿到能打開的網址。
-不用寫 Dockerfile，也不用管 port 或 proxy。
+![在沒有任何設定的 Node 專案執行 qooq deploy .：建置、啟動並印出網址](docs/assets/qooq-demo.gif)
 
-![在沒有任何設定的 Flask 專案執行 qooq deploy：建置、啟動並印出網址](docs/demo/deploy.gif)
+```bash
+curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh
+qooq up          # 在背景啟動 qooq
+qooq deploy .    # 建置並執行目前的目錄，印出網址
+```
 
-以 Apache 2.0 授權開源。建置和執行都在你的電腦上，程式碼不會傳出去。
+不用寫 Dockerfile，也不用管 port 或 proxy：qooq 會判斷專案類型、建置、確認網址真的打得開，並讓它持續運作。
+Claude Code、Codex、Cursor 都能用。以 Apache 2.0 授權開源；建置和執行都在你的電腦上，程式碼不會傳出去。
+
+[English](README.md) | 繁體中文
 
 ## 特色
 
@@ -47,11 +50,7 @@ sudo usermod -aG docker $USER
 
 ### 1. 安裝
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh
-```
-
-沒有 `/usr/local/bin` 的寫入權限？改裝到自己的家目錄：
+最上面那行安裝指令會把 `qooq` 放進 `/usr/local/bin`。沒有那裡的寫入權限？改裝到自己的家目錄：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | PREFIX=~/.local/bin sh
@@ -111,9 +110,11 @@ qooq skill install qooq-deploy --agent cursor  # Cursor
 qooq config                          # 看目前的設定
 qooq config set ingress.port 8080    # <name>.localhost 用的 port（預設 80；設 0 = 改用 IP:port）
 qooq config set access local         # local：只有這台電腦；lan（預設）：同網路的裝置也能連
+qooq config set output detailed      # qooq deploy 列出每個步驟和細節（預設：simple）
 ```
 
-設定存在 `~/.qooq/config.yaml`，下次啟動 qooq 時生效（`qooq down && qooq up`）。
+設定存在 `~/.qooq/config.yaml`。`ingress.port` 和 `access` 在下次啟動 qooq 時生效（`qooq down && qooq up`）；
+`output` 下一次部署就生效。
 
 ## 運作方式
 

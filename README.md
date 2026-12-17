@@ -1,17 +1,20 @@
 # qooq
 
+**Deploy what your AI agent just wrote, on your own machine, in one command.**
+
+![qooq deploy . on a Node app with no config: it builds, runs and prints the URL](docs/assets/qooq-demo.gif)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh
+qooq up          # start qooq in the background
+qooq deploy .    # build and run the current directory, print its URL
+```
+
+No Dockerfile, no ports, no proxy: qooq detects the project, builds it, checks that it answers,
+and keeps it running. Works with Claude Code, Codex and Cursor. Open source under Apache 2.0;
+everything is built and run on your machine, and your code never leaves it.
+
 English | [繁體中文](README.zh-TW.md)
-
-**Deploy what your AI agent just wrote — on your own machine, with one command.**
-
-qooq works out what kind of project it is, builds it, runs it in a container, checks that it
-actually answers, and keeps it running. Ask Claude Code, Codex or Cursor to deploy and you get a
-working URL back. No Dockerfile to write, no ports to juggle, no proxy to set up.
-
-![qooq deploy on a Flask project with no config: it builds, starts and prints the URL](docs/demo/deploy.gif)
-
-Open source under Apache 2.0. Everything is built and run on your machine; your code never
-leaves it.
 
 ## Features
 
@@ -52,11 +55,8 @@ sudo usermod -aG docker $USER
 
 ### 1. Install
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | sh
-```
-
-No write access to `/usr/local/bin`? Install into your home directory instead:
+The install line at the top puts `qooq` in `/usr/local/bin`. No write access there? Install into
+your home directory instead:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/qooqapp/qooq/main/install.sh | PREFIX=~/.local/bin sh
@@ -117,10 +117,11 @@ Other ways to connect an agent:
 qooq config                          # show the current settings
 qooq config set ingress.port 8080    # port for <name>.localhost (default 80; 0 = use IP:port instead)
 qooq config set access local         # local: this machine only; lan (default): also the local network
+qooq config set output detailed      # qooq deploy shows every step with its details (default: simple)
 ```
 
-Settings are kept in `~/.qooq/config.yaml` and apply the next time qooq starts
-(`qooq down && qooq up`).
+Settings are kept in `~/.qooq/config.yaml`. `ingress.port` and `access` apply the next time qooq
+starts (`qooq down && qooq up`); `output` applies to the next deploy.
 
 ## How it works
 
