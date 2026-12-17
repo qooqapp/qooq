@@ -3,6 +3,28 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.4 — 2026-12-17
+
+- `qooq deploy .` prints a short checklist on a terminal (`✓ packed`, `✓ uploaded`, `✓ built and running`, then
+  `deployed: <url>` with the time it took); `-v`, `QOOQ_OUTPUT=detailed` or `qooq config set output detailed`
+  shows every step. Piped output (scripts, agents) is unchanged, except a `warning: …` line when a build reports
+  low disk space. `NO_COLOR` is honoured.
+- README: a 15-second demo and a three-command start at the top.
+- **Breaking:** an unknown key *inside* a `qooq.yaml` section is now an error too, where it used to be ignored.
+  `run.evn`, `build.templte`, `services.db.tpye` or `health.intervall` fail `qooq manifest validate` and the deploy
+  with a "did you mean" hint, and every unknown key in the file is listed in one error. The known keys are read off
+  the structs qooq decodes into, so they cannot drift from what is actually read. Names you choose are not checked
+  (env variable names, `inputs:` and `services:` names, `build.template_vars` names, which the template checks);
+  the fields under `services.<name>` and `inputs.<name>` are. Keys starting with `x-` are allowed at every level.
+  A `qooq.yaml` with a key this version does not know must drop it or rename it to `x-…`.
+- `qooq status` now has a Docker line: `running`, `not running`, `not installed` or `no permission` (Linux: not in
+  the `docker` group), each with the same fix `qooq up` gives. It goes through the `docker` CLI, so OrbStack and
+  Colima contexts are honoured, and gives up after 3 seconds instead of hanging on a wedged daemon.
+- Low-disk warning: below `QOOQ_LOW_DISK_WARN` free (qooqd flag `-low-disk-warn`, default 5GiB, `0` turns it off),
+  a build's output starts with a warning naming the path, the free space and what to clean up (`docker system
+  prune`, `qooq image rm`); `qooq deploy .` prints it and `qooq status` checks `$QOOQ_HOME` and, on Linux, Docker's
+  data root. It never refuses a build and never deletes anything; the `-build-min-free-disk` 507 gate is unchanged.
+
 ## v0.8.3 — 2026-12-16
 
 - A `qooq.yaml` without a `build:` section is now built the way qooq detects, the same as a project with no
