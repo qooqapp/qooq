@@ -28,9 +28,9 @@ import (
 // and merged into the deploy request, with target.deploy_spec (the
 // operator's config) winning field-by-field — see mergeDeploySpec.
 //
-// Unknown top-level keys are rejected (see checkTopLevelKeys): a misspelled
-// section name is otherwise ignored without a word. Unknown nested keys are
-// still tolerated.
+// Unknown keys are rejected at every level (see checkKeys): a misspelled
+// key is otherwise ignored without a word. Keys starting with "x-" are allowed
+// anywhere.
 type Manifest struct {
 	Version int    `yaml:"version"`
 	App     string `yaml:"app"`
@@ -275,7 +275,7 @@ func Parse(data []byte) (*Manifest, error) {
 	if err := yaml.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("invalid yaml: %w", err)
 	}
-	if err := checkTopLevelKeys(data); err != nil {
+	if err := checkKeys(data); err != nil {
 		return nil, err
 	}
 	if m.Version != 1 {
