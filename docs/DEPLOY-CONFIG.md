@@ -42,7 +42,7 @@ English | [繁體中文](DEPLOY-CONFIG.zh-TW.md)
 - **Location**: `qooq.yaml` at the repo root. A target can switch the path with `--manifest PATH`
   or disable it entirely with `--manifest -`; if the file does not exist there is no manifest, and
   behavior is identical to a pure deploy_spec deployment.
-- **Unknown top-level keys are rejected**, with a "did you mean" hint (`servcies:` → `services`): a misspelled section would otherwise be ignored without a word. Keys starting with `x-` are allowed (for YAML anchors). Unknown keys *inside* a section are still ignored.
+- **Unknown keys are rejected at every level**, with a "did you mean" hint (`servcies:` → `services`, `run.evn` → `env`, `services.db.tpye` → `type`): a misspelled key would otherwise be ignored without a word. All unknown keys are reported in one error. Keys starting with `x-` are allowed anywhere (for YAML anchors or notes for other tools). Names you choose yourself are never checked: env variable names, `inputs:` and `services:` names, `build.template_vars` names (those are checked against the template instead).
 - **Only `version` is required**: every other field is optional and falls back to its default when
   omitted (the "Required" column in each table is explicit about this) — a qooq.yaml with just five
   general fields can already be deployed.
@@ -745,6 +745,26 @@ tenant:
 - Each entry is a bare registry name (`registry.example.com`, `registry.example.com:5000`, `localhost:5000`).
   An entry with a scheme (`https://`), a path, or an empty item: the watcher refuses to start.
 - The list above is a starting point; add the public registries the images in those namespaces actually come from.
+
+### Low-Disk Warning: `-low-disk-warn` / `QOOQ_LOW_DISK_WARN`
+
+```bash
+QOOQ_LOW_DISK_WARN=10GiB   # default 5GiB; 0 turns the warning off
+```
+
+- **A warning, never a refusal, and nothing is deleted.** While less than this is free on qooqd's
+  `-build-disk-path` (default `/var/lib/docker`), every build still runs, but its output starts with a line
+  naming the path, how much is free, and what to run: `docker system prune` (stopped containers, unused networks,
+  dangling images, build cache) and `qooq image ls` / `qooq image rm <ref>` for images you no longer deploy.
+  `qooq deploy .` prints that line, and `qooq watch build-log <name>` shows it; qooqd logs it as well.
+- **`qooq status`** checks the same threshold against `$QOOQ_HOME` and, on Linux with a local Docker, Docker's
+  data root (on a Mac that lives inside the Docker VM, so it is named but not measured).
+- **The hard stop is separate and unchanged**: `-build-min-free-disk` (a share of the disk, off by default) still
+  refuses builds with 507 at its own threshold only. Pick the warning well above it, so it arrives while there is
+  still time to clean up.
+- On qooqd the env var is the same setting as the flag (an explicit flag wins). If `-build-disk-path` cannot be
+  measured (a Mac, where Docker's data root is inside a VM), qooqd logs that the warning is off and starts normally.
+  A value that is not a size makes qooqd exit at start.
 
 ## Connecting Multiple Projects: Where the Settings Go
 

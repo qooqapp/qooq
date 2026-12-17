@@ -1424,12 +1424,33 @@ func (w *Watcher) recordBuildLog(t *Target, log string) {
 		return
 	}
 	log = maskTargetCredentials(log, t)
+	if isTenantNamespace(namespaceOf(t)) {
+		// qooqd already leaves its node-level warnings out of a tenant's
+		// build; this keeps them out even when the image name did not say.
+		log = stripNodeWarnings(log)
+	}
 	t.LastBuildLog = log
 	if err := w.db.Model(&Target{}).Where("id = ?", t.ID).
 		Update("last_build_log", log).Error; err != nil {
 		w.log.Warn("could not store the build log",
 			zap.String("target", t.Name), zap.Error(err))
 	}
+}
+
+// nodeWarningPrefix starts the lines qooqd puts at the top of a build's
+// output for whoever operates the node (the low-disk warning).
+const nodeWarningPrefix = "qooq: warning: "
+
+// stripNodeWarnings drops those leading lines.
+func stripNodeWarnings(log string) string {
+	for strings.HasPrefix(log, nodeWarningPrefix) {
+		_, rest, found := strings.Cut(log, "\n")
+		if !found {
+			return ""
+		}
+		log = rest
+	}
+	return log
 }
 
 // componentIsGone reports whether the component this target deploys has

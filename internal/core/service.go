@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/qooqapp/qooq/internal/runtime"
 	"github.com/qooqapp/qooq/pkg/client"
+	"github.com/qooqapp/qooq/pkg/diskwarn"
 	"github.com/qooqapp/qooq/pkg/tenancy"
 )
 
@@ -146,6 +148,14 @@ type BuildLimits struct {
 	// FreeDisk reports free and total bytes where builds write. Injected by
 	// the composition root because it is a platform call (statfs).
 	FreeDisk func() (free, total uint64, err error)
+	// WarnFreeBytes is the early warning: below this many free bytes a build
+	// still runs, but its output starts with a line saying how much is left
+	// and how to free some (diskwarn.Message). It never refuses and never
+	// deletes; MinFreeDisk above is the hard stop and is independent of it.
+	// Zero disables it, as does a nil FreeDisk.
+	WarnFreeBytes uint64
+	// DiskPath is where FreeDisk measures, named in the warning.
+	DiskPath string
 }
 
 // SetBuildLimits installs the machine's build policy.
@@ -332,6 +342,9 @@ func (s *Service) BuildImage(ctx context.Context, buildCtx io.Reader, dockerfile
 	}
 
 	log := newTailBuffer(maxBuildLogBytes)
+	// Kept as the head of the output rather than written into it: the buffer
+	// keeps the tail of a long build, and the warning must survive that.
+	log.head = s.lowDiskWarning(tags)
 
 	// Maintain the cache ceiling on every path, not only on success.
 	//
@@ -396,6 +409,53 @@ func (s *Service) checkFreeDisk() error {
 		return fmt.Errorf("%w (%.0f%% free, builds need %.0f%%)", ErrLowDisk, share*100, l.MinFreeDisk*100)
 	}
 	return nil
+}
+
+// lowDiskWarning is the line a build's output starts with when the build
+// disk is under WarnFreeBytes, or "" when it is not (or cannot be measured:
+// a warning is not worth a failure of its own).
+//
+// A tenant's build gets only the operator's log line, not the warning in its
+// output: the output reaches the tenant (the watcher's build log), and the
+// node's paths and free space are not theirs to see, nor is `docker system
+// prune` something they can run.
+func (s *Service) lowDiskWarning(tags []string) string {
+	l := s.buildLimits
+	if l.WarnFreeBytes == 0 || l.FreeDisk == nil {
+		return ""
+	}
+	free, _, err := l.FreeDisk()
+	if err != nil || !diskwarn.Low(free, l.WarnFreeBytes) {
+		return ""
+	}
+	msg := diskwarn.Message(l.DiskPath, free, l.WarnFreeBytes)
+	s.log.Warn("building with low disk space", "free_bytes", free, "warn_below_bytes", l.WarnFreeBytes, "disk_path", l.DiskPath)
+	if tenantBuild(tags) {
+		return ""
+	}
+	return "qooq: warning: " + msg + "\n"
+}
+
+// tenantBuild reports whether a build is for a tenant namespace. The build
+// API carries no namespace, but the watcher names a tenant's image after it
+// (`<account>--<ns>-<component>`, imageRepo), so the image's repository name
+// says so; a registry prefix in front does not change its last segment. A
+// non-tenant component whose own name contains "--" merely loses the warning
+// in its output, the safe direction to be wrong in.
+func tenantBuild(tags []string) bool {
+	for _, tag := range tags {
+		repo, _, _ := strings.Cut(tag, "@")
+		if i := strings.LastIndex(repo, ":"); i > strings.LastIndex(repo, "/") {
+			repo = repo[:i]
+		}
+		if i := strings.LastIndex(repo, "/"); i >= 0 {
+			repo = repo[i+1:]
+		}
+		if tenancy.IsTenant(repo) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkImageSize removes and refuses an image over ImageMaxBytes. The tags go

@@ -41,7 +41,7 @@
 
 - **位置**：repo 根目錄的 `qooq.yaml`。target 可用 `--manifest PATH` 換路徑、
   `--manifest -` 完全停用；檔案不存在＝沒有 manifest，行為與純 deploy_spec 部署相同。
-- **未知的頂層 key 會被拒絕**，並提示「did you mean」（`servcies:` → `services`）：否則打錯的區塊名會被默默忽略。`x-` 開頭的 key 例外（給 YAML anchor 用）。區塊*裡面*的未知 key 仍然忽略。
+- **任何一層的未知 key 都會被拒絕**，並提示「did you mean」（`servcies:` → `services`、`run.evn` → `env`、`services.db.tpye` → `type`）：否則打錯的 key 會被默默忽略。所有未知 key 會在同一個錯誤裡一次列出。`x-` 開頭的 key 在任何一層都允許（給 YAML anchor 或其他工具的註記用）。你自己取的名字永遠不檢查：環境變數名、`inputs:` 與 `services:` 底下的名字、`build.template_vars` 的名字（這些改由模板自己核對）。
 - **只有 `version` 是必填**：其餘欄位全部選填，不寫就用預設值（各表的「必填」欄
   標得很清楚）——一份只有五行 general 欄位的 qooq.yaml 就能部署。
 
@@ -734,6 +734,23 @@ tenant:
 - 每一項是單純的 registry 名稱（`registry.example.com`、`registry.example.com:5000`、`localhost:5000`）。
   含 scheme（`https://`）、含路徑或有空項目：watcher 拒絕啟動。
 - 上面的清單只是起點，依這些 namespace 的 image 實際來源的公開 registry 增補。
+
+### 磁碟空間不足警告：`-low-disk-warn`／`QOOQ_LOW_DISK_WARN`
+
+```bash
+QOOQ_LOW_DISK_WARN=10GiB   # 預設 5GiB；0 關掉警告
+```
+
+- **只警告、絕不拒絕，也不刪任何東西。** qooqd 的 `-build-disk-path`（預設 `/var/lib/docker`）剩餘空間低於這個值時，
+  build 照跑，但輸出的第一行會寫出路徑、還剩多少、以及該跑什麼：`docker system prune`（停掉的容器、沒用到的網路、
+  dangling image、build cache），以及用 `qooq image ls`／`qooq image rm <ref>` 移除不再部署的 image。
+  `qooq deploy .` 會印出這一行，`qooq watch build-log <name>` 看得到，qooqd 的 log 也有。
+- **`qooq status`** 用同一個門檻檢查 `$QOOQ_HOME`，以及（Linux、本機 Docker 時）Docker 的資料目錄
+  （Mac 上它在 Docker 的 VM 裡，只會寫出來、不量）。
+- **硬性擋板是另一個機制，行為不變**：`-build-min-free-disk`（磁碟的百分比，預設關）仍然只在它自己的門檻
+  回 507 拒絕 build。警告門檻要設得明顯高於它，才會在還來得及清理時出現。
+- 對 qooqd 來說這個環境變數就是那個旗標（明寫旗標優先）。`-build-disk-path` 量不到時（Mac，Docker 的資料目錄在 VM 裡），
+  qooqd 會在 log 寫明警告已關閉並照常啟動。值不是合法大小時 qooqd 開機即退出。
 
 ## 多個專案要互連：設定寫在哪
 

@@ -21,6 +21,9 @@ type tailBuffer struct {
 	// told the log is a tail rather than the whole thing. Silently returning a
 	// truncated log looks like a build that stopped for no reason.
 	dropped bool
+	// head is printed before the retained output and never discarded (the
+	// low-disk warning). Set before the first Write.
+	head string
 }
 
 func newTailBuffer(max int) *tailBuffer {
@@ -59,7 +62,7 @@ func (b *tailBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.dropped {
-		return string(b.buf)
+		return b.head + string(b.buf)
 	}
-	return "… (earlier output omitted; showing the last part of the build)\n" + string(b.buf)
+	return b.head + "… (earlier output omitted; showing the last part of the build)\n" + string(b.buf)
 }

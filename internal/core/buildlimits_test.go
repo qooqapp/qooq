@@ -216,3 +216,69 @@ func TestAnImageOverTheLimitIsRemovedAndRefused(t *testing.T) {
 		t.Errorf("a 1 GB image was refused: %v", err)
 	}
 }
+
+// Below the warning threshold a build still runs, and its output starts with
+// the warning; the warning never stops a build or changes the 507 gate.
+func TestLowDiskWarnsAtTheTopOfTheBuildOutput(t *testing.T) {
+	const gib = 1 << 30
+	free := func(f, total uint64) func() (uint64, uint64, error) {
+		return func() (uint64, uint64, error) { return f, total, nil }
+	}
+	build := func(l BuildLimits) (*fakeRuntime, BuildResult, error) {
+		rt := &fakeRuntime{}
+		svc := newTestService(rt, newFakeStore())
+		svc.SetBuildLimits(l)
+		res, err := svc.BuildImage(context.Background(), bytes.NewReader(nil), "Dockerfile", []string{"x:1"})
+		return rt, res, err
+	}
+
+	rt, res, err := build(BuildLimits{WarnFreeBytes: 5 * gib, DiskPath: "/data", FreeDisk: free(1*gib, 100*gib)})
+	if err != nil || rt.callCount("BuildImage") != 1 {
+		t.Fatalf("a warning must not stop the build: err=%v builds=%d", err, rt.callCount("BuildImage"))
+	}
+	if !strings.HasPrefix(res.Log, "qooq: warning: low disk space: 1.0 GiB free on /data") || !strings.Contains(res.Log, "docker system prune") {
+		t.Errorf("log = %q, want it to start with the warning", res.Log)
+	}
+
+	if _, res, _ := build(BuildLimits{WarnFreeBytes: 5 * gib, DiskPath: "/data", FreeDisk: free(6*gib, 100*gib)}); strings.Contains(res.Log, "low disk") {
+		t.Errorf("warned with enough space: %q", res.Log)
+	}
+	if _, res, _ := build(BuildLimits{DiskPath: "/data", FreeDisk: free(1, 100*gib)}); strings.Contains(res.Log, "low disk") {
+		t.Errorf("warned with the warning off: %q", res.Log)
+	}
+
+	// The gate is unchanged: under its share the build is refused exactly as
+	// before, warning threshold or not.
+	rt, res, err = build(BuildLimits{MinFreeDisk: 0.15, WarnFreeBytes: 5 * gib, DiskPath: "/data", FreeDisk: free(9*gib, 100*gib)})
+	if !errors.Is(err, ErrLowDisk) || !strings.Contains(err.Error(), "9% free") || rt.callCount("BuildImage") != 0 || res.Log != "" {
+		t.Errorf("gate: err=%v builds=%d log=%q", err, rt.callCount("BuildImage"), res.Log)
+	}
+	// Above the gate's share but under the warning: builds, with the warning.
+	rt, res, err = build(BuildLimits{MinFreeDisk: 0.15, WarnFreeBytes: 5 * gib, DiskPath: "/data", FreeDisk: free(4*gib, 20*gib)})
+	if err != nil || rt.callCount("BuildImage") != 1 || !strings.Contains(res.Log, "low disk space: 4.0 GiB") {
+		t.Errorf("between gate and warning: err=%v builds=%d log=%q", err, rt.callCount("BuildImage"), res.Log)
+	}
+}
+
+// A tenant's build output reaches the tenant, so the node's disk details stay
+// out of it; the operator still gets the log line.
+func TestLowDiskWarningStaysOutOfATenantsBuildOutput(t *testing.T) {
+	for _, tags := range [][]string{
+		{"acme--prod-api:1a2b3c4"},
+		{"registry.example.com:5000/qooq/acme--prod-api:1a2b3c4", "registry.example.com:5000/qooq/acme--prod-api:latest"},
+	} {
+		rt := &fakeRuntime{}
+		svc := newTestService(rt, newFakeStore())
+		svc.SetBuildLimits(BuildLimits{WarnFreeBytes: 5 << 30, DiskPath: "/data", FreeDisk: func() (uint64, uint64, error) { return 1 << 30, 100 << 30, nil }})
+		res, err := svc.BuildImage(context.Background(), bytes.NewReader(nil), "Dockerfile", tags)
+		if err != nil || rt.callCount("BuildImage") != 1 {
+			t.Fatalf("%v: err=%v", tags, err)
+		}
+		if strings.Contains(res.Log, "low disk") || strings.Contains(res.Log, "/data") {
+			t.Errorf("%v: tenant build output carries the node warning: %q", tags, res.Log)
+		}
+	}
+	if tenantBuild([]string{"api:1", "localhost:5000/api:1"}) {
+		t.Error("a plain image is not a tenant's")
+	}
+}

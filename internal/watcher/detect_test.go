@@ -477,3 +477,41 @@ func TestMissingInputsWinOverNothingToBuild(t *testing.T) {
 		t.Fatalf("err = %v, want needs_input", err)
 	}
 }
+
+// The deploy rejects a misspelled key inside a section the same way
+// `qooq manifest validate` does, instead of deploying without it.
+func TestResolveManifestRejectsAMisspelledNestedKey(t *testing.T) {
+	w := testWatcherWithDB(t)
+	target := &Target{Name: "demo", ComponentName: "demo", ManifestPath: "qooq.yaml"}
+	if err := w.db.Create(target).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := writeRepo(t, map[string]string{
+		"qooq.yaml":  "version: 1\napp: mine\nbuild:\n  dockerfile: Dockerfile\nrun:\n  evn:\n    A: b\n",
+		"Dockerfile": "FROM alpine\n",
+	})
+	_, err := w.resolveManifest(target, repo)
+	if err == nil || !strings.Contains(err.Error(), `unknown key "run.evn"`) || !strings.Contains(err.Error(), `did you mean "env"`) {
+		t.Fatalf("err = %v, want the nested typo named", err)
+	}
+}
+
+// The node's low-disk warning never reaches a tenant's stored build log.
+func TestTenantBuildLogDropsNodeWarnings(t *testing.T) {
+	w := testWatcherWithDB(t)
+	log := "qooq: warning: low disk space: 1.0 GiB free on /var/lib/docker\nStep 1/2 : FROM alpine\nqooq: warning: project output\n"
+	tenant := &Target{Name: "t", ComponentName: "t", DeploySpec: `{"namespace":"acme--prod"}`}
+	own := &Target{Name: "o", ComponentName: "o"}
+	for _, tg := range []*Target{tenant, own} {
+		if err := w.db.Create(tg).Error; err != nil {
+			t.Fatal(err)
+		}
+		w.recordBuildLog(tg, log)
+	}
+	if tenant.LastBuildLog != "Step 1/2 : FROM alpine\nqooq: warning: project output\n" {
+		t.Errorf("tenant log = %q", tenant.LastBuildLog)
+	}
+	if own.LastBuildLog != log {
+		t.Errorf("operator's own log changed: %q", own.LastBuildLog)
+	}
+}

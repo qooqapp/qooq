@@ -28,6 +28,7 @@ import (
 	"github.com/qooqapp/qooq/internal/runtime/process"
 	"github.com/qooqapp/qooq/internal/store/bbolt"
 	"github.com/qooqapp/qooq/internal/version"
+	"github.com/qooqapp/qooq/pkg/diskwarn"
 )
 
 func main() {
@@ -48,7 +49,8 @@ func main() {
 	buildCPUsFlag := flag.Float64("build-cpus", 0, "CPU cores an image build may use, e.g. 1.5 (default: 0 = unlimited)")
 	buildImageMaxFlag := flag.String("build-image-max", "", "refuse (and remove) a built image larger than this, e.g. 5g (default: empty = no limit)")
 	buildMinFreeFlag := flag.String("build-min-free-disk", "", "refuse every build while less than this share of the disk is free, e.g. 15% (default: empty = no check); measured on -build-disk-path")
-	buildDiskPathFlag := flag.String("build-disk-path", "/var/lib/docker", "where builds write — docker's data root — for -build-min-free-disk")
+	buildDiskPathFlag := flag.String("build-disk-path", "/var/lib/docker", "where builds write — docker's data root — for -build-min-free-disk and -low-disk-warn")
+	lowDiskWarnFlag := flag.String("low-disk-warn", "5GiB", "start a build's output with a warning (never a refusal) while less than this is free on -build-disk-path, e.g. 10GiB; 0 turns it off")
 	buildCacheMaxFlag := flag.String("build-cache-max", "", "keep build cache under this size after each build, e.g. 10g (default: empty = never prune; docker has no per-build disk quota, so this is the only enforceable disk bound)")
 	// Container policy. Same split as the build flags: set on the daemon,
 	// because the component spec comes from a user's manifest.
@@ -268,7 +270,25 @@ func main() {
 		log.Error("invalid -build-min-free-disk", "err", err)
 		os.Exit(1)
 	}
+	warnFree, err := diskwarn.ParseSize(*lowDiskWarnFlag)
+	if err != nil {
+		log.Error("invalid -low-disk-warn", "err", err)
+		os.Exit(1)
+	}
 	var diskFree func() (uint64, uint64, error)
+	if minFree == 0 && warnFree > 0 {
+		// Only the warning is on. A path that cannot be measured turns it off
+		// with a note instead of stopping the daemon: on a Mac docker's data
+		// root is inside a VM and not a path on this machine at all, and a
+		// warning is not worth refusing to start over.
+		diskPath := *buildDiskPathFlag
+		if _, _, err := freeDisk(diskPath); err != nil {
+			log.Info("low-disk warning off: cannot read free space on -build-disk-path", "path", diskPath, "err", err)
+			warnFree = 0
+		} else {
+			diskFree = func() (uint64, uint64, error) { return freeDisk(diskPath) }
+		}
+	}
 	if minFree > 0 {
 		diskPath := *buildDiskPathFlag
 		// Checked once here so a wrong path is said at start, not as a warning
@@ -305,6 +325,8 @@ func main() {
 		ImageMaxBytes:      buildImageMax,
 		MinFreeDisk:        minFree,
 		FreeDisk:           diskFree,
+		WarnFreeBytes:      warnFree,
+		DiskPath:           *buildDiskPathFlag,
 	})
 	log.Info("build limits",
 		"timeout", *buildTimeoutFlag,
@@ -313,6 +335,7 @@ func main() {
 		"cache_reserved_bytes", buildCacheMax,
 		"image_max_bytes", buildImageMax,
 		"min_free_disk", minFree,
+		"low_disk_warn_bytes", warnFree,
 		"disk_path", *buildDiskPathFlag)
 	containerLimits, err := resolveContainerLimits(*pidsLimitFlag, *containerMemMaxFlag, *containerCPUsMaxFlag)
 	if err != nil {
@@ -528,6 +551,7 @@ var buildFlagEnv = map[string]string{
 	"build-image-max":     "QOOQ_BUILD_IMAGE_MAX",
 	"build-min-free-disk": "QOOQ_BUILD_MIN_FREE_DISK",
 	"build-disk-path":     "QOOQ_BUILD_DISK_PATH",
+	"low-disk-warn":       diskwarn.EnvVar,
 	// The ingress too: a shared node gets its settings from an EnvironmentFile,
 	// and with QOOQ_PUBLISH_IP=127.0.0.1 a node without the ingress gives
 	// users no address at all — so it must be switchable from the same file.
