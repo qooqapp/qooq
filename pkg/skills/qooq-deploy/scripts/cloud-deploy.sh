@@ -20,8 +20,9 @@
 # Exit codes: 0 ok, 1 failed, 2 needs_input (a question for the user, not an
 # error), 3 a decision or an action by the user is required first.
 #
-# This script never prints a token. Credentials live in the CLI's own store and
-# in gh's; neither is read here.
+# This script never prints a token. Credentials live in the CLI's own store,
+# in QOOQ_CONTROL_TOKEN (only tested for being set), and in gh's; none is read
+# here.
 
 set -euo pipefail
 
@@ -76,9 +77,23 @@ cmd_detect() {
     echo "WHY=this qooq CLI has no 'project' command, so it cannot talk to qooq Cloud"
     return 0
   fi
+  # An API token in the environment (an agent, CI) instead of a sign-in. Its
+  # problems have their own fixes: nobody can finish a browser login there.
+  local envtok=no
+  if [ -n "${QOOQ_CONTROL_TOKEN:-}" ]; then
+    envtok=yes
+  fi
   local out rc=0
   out=$("${QOOQ_CLI}" auth status 2>&1) || rc=$?
   if [ "${rc}" -ne 0 ]; then
+    # With an env token, a rejected token or an account the server could not
+    # name is a credentials problem with its own fix, not an outage.
+    if [ "${envtok}" = yes ] && grep -Eq 'is not accepted|no account is named' <<<"${out}"; then
+      echo "CLOUD=not_signed_in"
+      echo "WHY=$(printf '%s' "${out}" | head -n 1)"
+      echo "NEXT=set a valid QOOQ_CONTROL_TOKEN (create one on the console's API token page), and QOOQ_ACCOUNT if the server cannot name the token's account"
+      return 0
+    fi
     echo "CLOUD=unreachable"
     echo "WHY=$(printf '%s' "${out}" | head -n 1)"
     return 0
@@ -88,6 +103,10 @@ cmd_detect() {
   if grep -q '^  account  ' <<<"${out}"; then
     echo "CLOUD=ready"
     printf '%s\n' "${out}" | sed -n -e '1s/^/ADDR=/p' -e 's/^  account  /ACCOUNT=/p'
+  elif [ "${envtok}" = yes ]; then
+    echo "CLOUD=not_signed_in"
+    echo "WHY=$(printf '%s\n' "${out}" | grep -m1 'not accepted' | sed 's/^ *//' || printf '%s' "${out}" | head -n 1)"
+    echo "NEXT=set a valid QOOQ_CONTROL_TOKEN (create one on the console's API token page)"
   else
     echo "CLOUD=not_signed_in"
     echo "WHY=$(printf '%s' "${out}" | head -n 1)"

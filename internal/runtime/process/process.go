@@ -732,8 +732,18 @@ func (a *Adapter) StartContainer(ctx context.Context, id runtime.ContainerID) er
 
 // mergeEnv layers overrides on top of qooqd's own environment (PATH etc.),
 // so components need only specify what they want to add or change.
+//
+// qooqd's own QOOQ_* variables are not inherited: they are its tokens and
+// settings (QOOQ_TOKEN, a QOOQ_CONTROL_TOKEN left in the shell that started
+// it), and the process is repository code — the same rule as the watcher's
+// buildCommandEnv. A component that wants a QOOQ_ name says so in its spec.
 func mergeEnv(overrides map[string]string) []string {
-	base := os.Environ()
+	var base []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "QOOQ_") {
+			base = append(base, kv)
+		}
+	}
 	if len(overrides) == 0 {
 		return base
 	}

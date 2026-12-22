@@ -74,6 +74,25 @@ type APIError struct {
 	Path       string
 	StatusCode int
 	Message    string
+
+	// The fields below come from the error envelope and are empty when the
+	// body is not one, or an older external manager left them out. Message
+	// stays as it always was; these only add what it could not carry.
+
+	// Code is the envelope's error code ("token_forbidden", "name_taken").
+	Code string
+	// Detail is the envelope's message alone, without the code in front.
+	Detail string
+	// Action, Target and Missing describe a refusal of a scoped token
+	// (Code "token_forbidden"): the action that was asked for
+	// ("project.deploy"), what it was asked on ("prod/api"), and what the
+	// token lacks — "action" (it may not do that at all), "scope" (the
+	// target is outside what it may touch) or "creator" (the person who made
+	// the token no longer holds that permission). Target is spelled the
+	// account slug, a namespace ("prod") or a project ("prod/api").
+	Action  string
+	Target  string
+	Missing string
 }
 
 func (e *APIError) Error() string {
@@ -132,6 +151,17 @@ func (c *Client) Account(ctx context.Context, slug string) (*AccountResponse, er
 	return &out, nil
 }
 
+// Token describes the bearer token in use (GET /apis/v1/token). An old server
+// answers 404, and a login session (not an API token) answers 400
+// token_required; callers treat both as "nothing to show".
+func (c *Client) Token(ctx context.Context) (*TokenInfo, error) {
+	var out TokenInfo
+	if err := c.do(ctx, http.MethodGet, "/apis/v1/token", true, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // do is the one place a request is built, so a new call cannot forget the
 // bearer, the limit on the response, or the error envelope.
 func (c *Client) do(ctx context.Context, method, path string, auth bool, in, out any) error {
@@ -165,11 +195,7 @@ func (c *Client) do(ctx context.Context, method, path string, auth bool, in, out
 
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return &APIError{
-			Method: method, Path: path,
-			StatusCode: resp.StatusCode,
-			Message:    messageFrom(raw, resp.Status),
-		}
+		return newAPIError(method, path, resp.StatusCode, resp.Status, raw)
 	}
 	if out == nil {
 		return nil
@@ -183,6 +209,30 @@ func (c *Client) do(ctx context.Context, method, path string, auth bool, in, out
 		return fmt.Errorf("control %s %s: response is not JSON: %w", method, path, err)
 	}
 	return nil
+}
+
+// errorEnvelope is the external manager's error body. Every field beyond code
+// and message is optional.
+type errorEnvelope struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Action  string `json:"action"`
+		Target  string `json:"target"`
+		Missing string `json:"missing"`
+	} `json:"error"`
+}
+
+// newAPIError is the one place an error response becomes an APIError, so the
+// envelope's fields reach every call, streamed or not.
+func newAPIError(method, path string, code int, status string, raw []byte) *APIError {
+	e := &APIError{Method: method, Path: path, StatusCode: code, Message: messageFrom(raw, status)}
+	var env errorEnvelope
+	if json.Unmarshal(raw, &env) == nil {
+		e.Code, e.Detail = env.Error.Code, env.Error.Message
+		e.Action, e.Target, e.Missing = env.Error.Action, env.Error.Target, env.Error.Missing
+	}
+	return e
 }
 
 // messageFrom pulls the message out of the external manager's error envelope,

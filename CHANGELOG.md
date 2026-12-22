@@ -3,6 +3,21 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.5 — 2026-12-22
+
+- Scoped API tokens for agents and CI. `QOOQ_CONTROL_TOKEN`, or `--token-file PATH` (`-` reads stdin) on the cloud
+  commands (`project …`, `deploy --cloud`, `auth status`, `qooq mcp`), deploys to qooq Cloud with a token made in
+  the console; the account is read from the token when `QOOQ_ACCOUNT` is not set. `qooq mcp install
+  --cloud-token-file PATH` registers the MCP server with the file's path only, never the token, and the MCP server
+  gains `qooq_cloud_deploy`, `qooq_cloud_list`, `qooq_cloud_status` and `qooq_cloud_logs`.
+- A request a token is not allowed to make now says why: `default/web is outside this token's scope`,
+  `this token may not project.delete`. `pkg/controlclient.APIError` carries the server's `Code`, `Action`, `Target`
+  and `Missing`, and `Client.Token` reads what a token may do. `qooq auth status` shows a token's preset, scopes and
+  effective actions.
+- Apps run by the process runtime no longer inherit qooqd's `QOOQ_*` environment variables (values the spec sets are
+  still passed).
+- The deploy skill uses an API token from the environment and no longer requires `QOOQ_ACCOUNT` with it.
+
 ## v0.8.4 — 2026-12-17
 
 - `qooq deploy .` prints a short checklist on a terminal (`✓ packed`, `✓ uploaded`, `✓ built and running`, then

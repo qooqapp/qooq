@@ -516,6 +516,17 @@ A few things worth knowing:
   **revocation is done there**. `qooq auth logout` merely deletes the local copy.
 - **On a machine without a browser** (SSH, containers) use
   `qooq auth login --with-token --account <slug>` and paste in a token generated from the qooq Cloud website.
+- **Without signing in at all** (AI agents, CI): set `QOOQ_CONTROL_TOKEN` to a token from the website and
+  `QOOQ_ACCOUNT` to its account slug (or pass `--account`). It takes precedence over `auth.json`, is never
+  written to disk or printed, and points commands at qooq Cloud unless `QOOQ_CONTROL_ADDR` / `--addr` says otherwise.
+  `qooq auth status` then shows `using QOOQ_CONTROL_TOKEN`; the `qooq mcp` server's `qooq_cloud_*` tools use it too.
+- **A token for one command or one MCP server only**: `--token-file PATH` (`-` reads stdin) takes the token from a
+  file that only you can read (`chmod 600`; group/world-readable files are refused; at most 4 KiB) instead of the
+  environment, and wins over `QOOQ_CONTROL_TOKEN` and any login. The token is never a flag value, so it stays out of
+  argv, tool parameters, logs and error text; `qooq auth status` shows `token from file`. Account rules are the same
+  (`QOOQ_ACCOUNT` or `--account`; when the token endpoint reports the account, it is optional). Like the env token, `--token-file` makes the address default to qooq Cloud (`QOOQ_CONTROL_ADDR` / `--addr` still win). Only cloud commands accept it: `qooq project …`, `qooq deploy --cloud` (an error without `--cloud`), `qooq auth status` and `qooq mcp`; local commands (`component`, `watch`, …) reject it as an unknown flag. A path from process substitution (`<(cmd)`) is refused because it is not a regular file: pipe into `--token-file -` instead. To give a scoped token to just the MCP server:
+  `qooq mcp install --cloud-token-file ~/.config/qooq/agent-token` registers `qooq mcp --token-file <absolute path>`
+  (the path, never the token). `qooq mcp --token-file -` is not allowed: stdin carries the MCP protocol.
 
 ### Manage services on qooq Cloud from the CLI (`qooq project`)
 

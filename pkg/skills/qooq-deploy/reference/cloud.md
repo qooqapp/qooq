@@ -68,6 +68,8 @@ to qooq Cloud when the request sounded local. Everything else runs unattended.
 | Symptom | Cause | What to do |
 |---|---|---|
 | `detect` → `not_signed_in`; or a command says "not signed in" / "token is no longer accepted" | no login, or the token was revoked | the user runs `qooq auth login --control-addr https://console.qooqapp.com` (interactive browser flow; later commands use the address they last signed in to) and you re-run; never ask them to paste a token into the chat |
+| `QOOQ_CONTROL_TOKEN` is set (agents, CI): `detect` → `not_signed_in` with a `WHY` naming the token, or a command says "QOOQ_CONTROL_TOKEN is not accepted" | the env token expired / was revoked, or (older server only) no account could be found for it | the user sets a valid `QOOQ_CONTROL_TOKEN` from the console's API token page (`QOOQ_ACCOUNT` is optional: the server names the token's account, and it is only needed when it cannot); the env token takes precedence over any login, so `qooq auth login` does not help |
+| a command says "this token isn't allowed to …" / "… is outside this token's scope" / "created by someone who can no longer …" | a scoped token lacks the action or the target | tell the user what it said; an account admin issues a token that covers it. Do not retry |
 | `REMOTE=none` | project has no GitHub remote | step 2: ask upload or GitHub; then `upload`, or `create-repo` (or give the user the two commands) |
 | `ship` says push failed | git credentials or no permission on the remote | relay git's message; the user fixes access, then re-run |
 | build failed with `could not read Username`, `authentication required` or `repository not found` | the repo is private and qooq Cloud cannot read it | say so plainly: grant qooq Cloud access to this repo (the script prints where), then `ship` again. Or make the repo public |
@@ -75,6 +77,8 @@ to qooq Cloud when the request sounded local. Everything else runs unattended.
 | exit 2, `BUILD: needs_input` | `inputs:` declared in `qooq.yaml` with no value yet | `qooq project input <name> -n <ns>` lists them; ask the user for each value by its description (never invent one), then `qooq project input <name> -n <ns> NAME=value` (secrets: `NAME=@file`, keeps it out of shell history) — that redeploys by itself. |
 | deployed but `ENDPOINT=none` | no published port | see step 6 |
 | the CLI refuses with a message about the account (not allowed, limit reached) | the account cannot do this right now | relay the message as is; remove a service only if the user asks (`qooq project rm`) |
+
+A token can also come from a file for one command or one MCP server: `--token-file PATH` (`-` = stdin; mode 600, max 4 KiB; wins over `QOOQ_CONTROL_TOKEN`), or `qooq mcp install --cloud-token-file PATH` which registers the path, never the token. A "readable by other users" error means `chmod 600` the file. A process-substitution path (`<(cmd)`) is refused as not a regular file: pipe into `--token-file -` instead. Never put a token value in an argument or in chat.
 
 Do not run `qooq-env.sh`, start qooqd/watcher, or add a `qooq` git remote on either path:
 nothing runs locally; on the GitHub path the user's `origin` is the only remote involved.

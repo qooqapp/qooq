@@ -50,6 +50,7 @@ Pick it before anything else with:
 |---|---|
 | `CLOUD=ready` | The user is signed in to qooq Cloud. **Deploy to qooq Cloud**, unless they said "locally" / "on my machine" |
 | `CLOUD=not_signed_in` | Local paths as usual. **Only if the user asked for qooq Cloud / "put it online"**: tell them to run `qooq auth login --control-addr https://console.qooqapp.com` (qooq Cloud's address; it opens a browser, they must finish it), then re-run `detect` |
+| `CLOUD=not_signed_in` with `NEXT=set a valid QOOQ_CONTROL_TOKEN…` | The environment carries an API token (`QOOQ_CONTROL_TOKEN`) instead of a login, and it is not accepted (or, on an older server, no account can be found for it: `QOOQ_ACCOUNT` is then needed; it is optional otherwise): the user fixes that variable (never paste the token into the chat), then re-run `detect`. Do not suggest `qooq auth login` here |
 | `CLOUD=no_project_command`, `no_cli`, `unreachable` | Local paths as usual. Say why only if the user asked for the cloud |
 
 If `detect` says `ready` but the request is plainly local ("just testing on my laptop"),

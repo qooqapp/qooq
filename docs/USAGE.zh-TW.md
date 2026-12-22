@@ -511,6 +511,15 @@ token 存在 `~/.qooq/auth.json`（權限 0600）。
   **撤銷在那裡做**。`qooq auth logout` 只是把本機那份刪掉。
 - **沒有瀏覽器的機器**（SSH、容器）用
   `qooq auth login --with-token --account <slug>`，從 qooq Cloud 網頁產一個貼進去。
+- **完全不登入**（AI agent、CI）：把 `QOOQ_CONTROL_TOKEN` 設成網頁產的 token、`QOOQ_ACCOUNT` 設成它的帳號 slug
+  （或給 `--account`）。它優先於 `auth.json`，不會寫進磁碟也不會印出來；沒有 `QOOQ_CONTROL_ADDR`／`--addr` 時指向 qooq Cloud。
+  這時 `qooq auth status` 顯示 `using QOOQ_CONTROL_TOKEN`；`qooq mcp` 的 `qooq_cloud_*` 工具也用它。
+- **只給單一指令或單一 MCP server 用的 token**：`--token-file PATH`（`-` 讀 stdin）從只有你能讀的檔案
+  （`chmod 600`；群組／其他人可讀的檔會被拒絕；最多 4 KiB）取 token，不經環境變數，優先於 `QOOQ_CONTROL_TOKEN`
+  與登入。token 絕不是旗標的值，所以不會出現在 argv、工具參數、log 與錯誤訊息；`qooq auth status` 顯示
+  `token from file`。帳號規則相同（`QOOQ_ACCOUNT` 或 `--account`；token 端點能回報帳號時可省略）。與環境變數 token 一樣，`--token-file` 會讓位址預設為 qooq Cloud（`QOOQ_CONTROL_ADDR`／`--addr` 仍優先）。只有雲端指令接受它：`qooq project …`、`qooq deploy --cloud`（沒帶 `--cloud` 會報錯）、`qooq auth status`、`qooq mcp`；本機指令（`component`、`watch` 等）會當成未知旗標拒絕。行程替換的路徑（`<(cmd)`）因不是一般檔案而被拒絕：請改用管線接 `--token-file -`。只想把 scoped token 給 MCP server：
+  `qooq mcp install --cloud-token-file ~/.config/qooq/agent-token` 會註冊 `qooq mcp --token-file <絕對路徑>`
+  （登記的是路徑，不是 token）。`qooq mcp --token-file -` 不可用：stdin 是 MCP 協定。
 
 ### 用 CLI 管理 qooq Cloud 上的服務（`qooq project`）
 

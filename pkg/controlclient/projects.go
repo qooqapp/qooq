@@ -248,7 +248,7 @@ func (c *Client) UploadProjectSource(ctx context.Context, account, ns, name stri
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, &APIError{Method: http.MethodPut, Path: path, StatusCode: resp.StatusCode, Message: messageFrom(raw, resp.Status)}
+		return nil, newAPIError(http.MethodPut, path, resp.StatusCode, resp.Status, raw)
 	}
 	var out UploadSourceResult
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -292,7 +292,7 @@ func (c *Client) AppLogs(ctx context.Context, account, ns, name string, tail int
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		return nil, &APIError{Method: http.MethodGet, Path: path, StatusCode: resp.StatusCode, Message: messageFrom(raw, resp.Status)}
+		return nil, newAPIError(http.MethodGet, path, resp.StatusCode, resp.Status, raw)
 	}
 	return resp.Body, nil
 }

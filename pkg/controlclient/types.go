@@ -49,6 +49,18 @@ type CLITokenResponse struct {
 	User    string `json:"user"`
 }
 
+// TokenInfo is what GET /apis/v1/token returns: what the bearer token in use
+// is and what it may do. Never contains the token itself.
+type TokenInfo struct {
+	Account          string     `json:"account"`
+	Name             string     `json:"name"`
+	Preset           string     `json:"preset"`
+	Actions          []string   `json:"actions"`
+	Scopes           []string   `json:"scopes"`
+	EffectiveActions []string   `json:"effective_actions"`
+	ExpiresAt        *time.Time `json:"expires_at"`
+}
+
 // AccountResponse is what GET /apis/v1/accounts/{slug} returns.
 type AccountResponse struct {
 	ID          string `json:"id"`
