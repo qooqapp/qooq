@@ -65,7 +65,11 @@ fi
 
 # --- daemon -----------------------------------------------------------------
 step "daemon"
-if "$QOOQ" status 2>/dev/null | grep -q 'qooq-watcher.*up'; then
+# QOOQ_WATCHER_ADDR (with QOOQ_ADDR) points at a pair started somewhere other
+# than 7777/7778, e.g. a separate -instance next to a live stack; `qooq status`
+# only looks at the fixed ports, so ask the watcher itself.
+if { [ -n "${QOOQ_WATCHER_ADDR:-}" ] && curl -fsS "${QOOQ_WATCHER_ADDR%/}/healthz" >/dev/null 2>&1; } ||
+   "$QOOQ" status 2>/dev/null | grep -q 'qooq-watcher.*up'; then
   ok "已經在跑，沿用（結束時不會關掉）"
 else
   info "沒在跑，啟動中…"
