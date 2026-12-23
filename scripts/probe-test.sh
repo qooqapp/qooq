@@ -7,7 +7,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPTS="$ROOT/pkg/skills/qooq-deploy/scripts"
 TMP="$(mktemp -d)"
-trap 'kill "${SRV_PID:-}" "${AWAY_PID:-}" 2>/dev/null; rm -rf "$TMP"' EXIT
+trap 'kill "${SRV_PID:-}" "${AWAY_PID:-}" 2>/dev/null; wait 2>/dev/null; rm -rf "$TMP"' EXIT
 fails=0
 ok()   { echo "  OK    $1"; }
 fail() { echo "  FAIL  $1"; fails=$((fails + 1)); }
@@ -51,10 +51,17 @@ s = http.server.HTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[1], "w").write(str(s.server_port))
 s.serve_forever()
 PY
+# Up to 30s each: a cold python3 on a CI macOS runner took longer than 5s to
+# start, and every probe then met nothing listening.
+wait_port() {
+  for _ in $(seq 300); do [ -s "$1" ] && return 0; sleep 0.1; done
+  echo "probe-test: the stand-in server did not start ($1)" >&2
+  exit 1
+}
 python3 "$TMP/away.py" "$TMP/away.port" "$TMP/away.hits" & AWAY_PID=$!
-for _ in $(seq 50); do [ -s "$TMP/away.port" ] && break; sleep 0.1; done
+wait_port "$TMP/away.port"
 python3 "$TMP/app.py" "$TMP/app.port" "$(cat "$TMP/away.port")" & SRV_PID=$!
-for _ in $(seq 50); do [ -s "$TMP/app.port" ] && break; sleep 0.1; done
+wait_port "$TMP/app.port"
 BASE="http://127.0.0.1:$(cat "$TMP/app.port")"
 
 echo "probe-endpoint.sh"
@@ -98,7 +105,7 @@ for opt in --expect --path --target; do
   bash "$SCRIPTS/wait-and-verify.sh" web "$opt" >"$TMP/out" 2>&1 & pid=$!
   ( sleep 5; kill "$pid" 2>/dev/null ) & dog=$!
   wait "$pid"; rc=$?
-  kill "$dog" 2>/dev/null
+  kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
   if [ "$rc" = 2 ] && grep -q "needs a value" "$TMP/out"; then
     ok "$opt with no value is refused"
   else
