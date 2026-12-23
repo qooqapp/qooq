@@ -236,7 +236,7 @@ func (w *Watcher) removeComponentData(ref componentRef) {
 				zap.String("component", ref.String()), zap.String("dir", dir), zap.Error(err), zap.NamedError("move_error", mvErr))
 			return
 		}
-		w.log.Warn("moved the data of a removed component aside: it is owned by the container's user, so qooq could not delete it. It is old data nothing uses; remove it with sudo rm -rf when you no longer need it",
+		w.log.Warn("moved the data of a removed component aside: it is owned by the container's user, so qooq could not delete it. It is old data nothing uses; qooq retries deleting it periodically, or remove it with sudo rm -rf",
 			zap.String("component", ref.String()), zap.String("moved_to", trashed), zap.Error(err))
 		return
 	}
@@ -245,9 +245,9 @@ func (w *Watcher) removeComponentData(ref componentRef) {
 
 // trashDirName is where data that could not be deleted is moved, directly
 // under mounts.dir. The leading dot keeps it apart from namespaces (DNS
-// labels cannot start with one), so no component, volume or usage figure ever
-// resolves into it; nothing prunes it either — what is in it is data, and
-// only a person decides it is garbage.
+// labels cannot start with one), so no component or volume ever resolves into
+// it. The disk-usage loop retries deleting what is in it (emptyTrash) and
+// counts what remains toward the namespace it came from.
 const trashDirName = ".trash"
 
 // trashComponentData renames dir to mounts.dir/.trash/<ns>/<name>.<time>.

@@ -87,3 +87,96 @@ func TestAQuotaHoldStopsEveryWayOfDeploying(t *testing.T) {
 		t.Error("a released target is still not due")
 	}
 }
+
+// Data moved to the trash is still on the disk: it counts toward the namespace
+// it came from, and is not reported as a namespace of its own.
+func TestTrashedDataCountsTowardItsNamespace(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel string, n int) {
+		p := filepath.Join(root, rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, bytes.Repeat([]byte("x"), n), 0o644)
+	}
+	write("acme--prod/api/files/conf", 100)
+	write(trashDirName+"/acme--prod/old-db.20260101T000000.000000000Z/data/base", 4000)
+	write(trashDirName+"/gone--ns/db.20260101T000000.000000000Z/data/base", 50)
+
+	byNS, _, err := measureMounts(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byNS["acme--prod"] != 4100 {
+		t.Errorf("acme--prod = %d, want 4100 (live data plus trash)", byNS["acme--prod"])
+	}
+	if byNS["gone--ns"] != 50 {
+		t.Errorf("gone--ns = %d, want 50 (only trash left)", byNS["gone--ns"])
+	}
+	if _, ok := byNS[trashDirName]; ok {
+		t.Errorf("the trash was reported as a namespace: %v", byNS)
+	}
+}
+
+// A pass over the trash removes what it can and leaves the live tree alone.
+func TestEmptyTrashRemovesTrashedDataOnly(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel string) {
+		p := filepath.Join(root, rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+	}
+	write("acme--prod/api/files/conf")
+	write(trashDirName + "/acme--prod/old-db.1/data/base")
+	write(trashDirName + "/acme--prod/old-db.2/data/base")
+
+	if n := emptyTrash(root); n != 2 {
+		t.Errorf("removed = %d, want 2", n)
+	}
+	if _, err := os.Stat(filepath.Join(root, trashDirName, "acme--prod", "old-db.1")); !os.IsNotExist(err) {
+		t.Errorf("trashed data survived: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "acme--prod", "api", "files", "conf")); err != nil {
+		t.Errorf("live data was touched: %v", err)
+	}
+	if n := emptyTrash(filepath.Join(root, "missing")); n != 0 {
+		t.Errorf("missing dir: removed = %d", n)
+	}
+}
+
+// The namespace directory survives a pass: trashComponentData creates it and
+// then renames into it, and deleting it in between would strand the data.
+func TestEmptyTrashKeepsTheNamespaceDirectory(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, trashDirName, "acme--prod", "old-db.1", "f")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	emptyTrash(root)
+	if fi, err := os.Stat(filepath.Join(root, trashDirName, "acme--prod")); err != nil || !fi.IsDir() {
+		t.Fatalf("namespace directory was removed: %v", err)
+	}
+}
+
+// A .trash that is a link is not followed: the deletes would land wherever it
+// points.
+func TestEmptyTrashDoesNotFollowALinkedTrash(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	victim := filepath.Join(elsewhere, "acme--prod", "keep", "f")
+	if err := os.MkdirAll(filepath.Dir(victim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(victim, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(root, trashDirName)); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	if n := emptyTrash(root); n != 0 {
+		t.Errorf("removed = %d through a linked .trash", n)
+	}
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatalf("data behind the link was deleted: %v", err)
+	}
+}

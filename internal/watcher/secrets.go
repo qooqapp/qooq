@@ -217,8 +217,14 @@ func (r *secretResolver) lookup(name string) (string, bool) {
 // Gated by the same switch as the secret fallback, because they are the same
 // hazard wearing two names: both read the watcher process's environment, which
 // on a shared watcher belongs to the deployment and not to any one user.
+//
+// qooq's own variables (isQooqInternalEnv) are never readable here, whatever the
+// switch says: the switch is about the machine's environment, and these are not
+// the machine's — one is the key that decrypts everyone's stored credentials.
+// ${secret.NAME} reaching QOOQ_SECRET_NAME is a different, deliberate path
+// (lookup) and is not affected.
 func (r *secretResolver) lookupEnv(name string) (string, bool) {
-	if !r.allowProcessEnv {
+	if !r.allowProcessEnv || isQooqInternalEnv(name) {
 		return "", false
 	}
 	return os.LookupEnv(name)
@@ -242,6 +248,10 @@ func (r *secretResolver) explainUnresolved(ref string) (string, bool) {
 			name, r.namespace, secretEnvPrefix, name), true
 	}
 	if name, ok := strings.CutPrefix(ref, "env."); ok {
+		if isQooqInternalEnv(name) {
+			return fmt.Sprintf("qooq's own variables (%s*) are not readable from a manifest, so %s is refused. "+
+				"Use ${secret.NAME} for a value you want to give your app", qooqEnvPrefix, name), true
+		}
 		if !r.allowProcessEnv {
 			return fmt.Sprintf("${env.%s} is disabled on this watcher: it reads the watcher's own "+
 				"environment, which on a shared watcher is not this namespace's to read. "+

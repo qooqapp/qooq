@@ -3,6 +3,18 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.8 — 2026-12-23
+
+- `${env.NAME}` in a manifest can no longer read qooq's own `QOOQ_*` variables (the API token, the passphrase that
+  decrypts stored credentials), even when `secrets.allow_process_env` is on; it fails with a message saying so.
+  `build.command` already filtered them, and both now share one rule. `${secret.NAME}` reading `QOOQ_SECRET_NAME`
+  is unchanged.
+- Data that could not be deleted when a component was removed (moved to `mounts.dir/.trash`) is now retried on every
+  disk-usage pass, and what remains counts toward its namespace's disk usage.
+- A failed image pull is no longer reported with the build-failure (422) message path.
+- `pkg/watcherclient`: `TriggerTarget` and `RollbackTarget` escape the target name in the URL path like the other methods.
+- Dependency: `go-chi/chi` v5.5.0 (fixes GO-2026-6823 and GO-2026-6824).
+
 ## v0.8.7 — 2026-12-23
 
 - The watcher answers `GET /v1/version` with `{"version","commit"}`, the same values `qooq-watcher -version`

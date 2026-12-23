@@ -38,6 +38,15 @@ import (
 // to the machine.
 const qooqEnvPrefix = "QOOQ_"
 
+// isQooqInternalEnv reports whether an environment variable name is one of
+// qooq's own (the watcher's token, the passphrase that decrypts stored
+// credentials, QOOQ_SECRET_* values). The single rule for what a repository's
+// manifest or build command may never read from the watcher's process: both
+// ${env.NAME} and buildCommandEnv use it, so the two cannot drift apart.
+func isQooqInternalEnv(name string) bool {
+	return strings.HasPrefix(name, qooqEnvPrefix)
+}
+
 // buildCommandEnv is the environment a build.command runs with.
 //
 // Everything is passed through EXCEPT qooq's own variables, always, in every
@@ -56,7 +65,7 @@ func buildCommandEnv() []string {
 	all := os.Environ()
 	out := make([]string, 0, len(all))
 	for _, kv := range all {
-		if strings.HasPrefix(kv, qooqEnvPrefix) {
+		if isQooqInternalEnv(kv) {
 			continue
 		}
 		out = append(out, kv)

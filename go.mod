@@ -11,7 +11,7 @@ require (
 	github.com/docker/go-connections v0.7.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/glebarez/sqlite v1.11.0
-	github.com/go-chi/chi/v5 v5.3.0
+	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/oklog/ulid/v2 v2.1.1
 	github.com/spf13/viper v1.21.0

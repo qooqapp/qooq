@@ -17,7 +17,7 @@ import (
 // does not read the watcher's environment. The same manifest in the operator's
 // own namespace keeps the trusted behaviour.
 func TestTenantIsAlwaysUntrusted(t *testing.T) {
-	t.Setenv("QOOQ_TEST_TENANT_ENV", "the-watchers-value")
+	t.Setenv("TEST_TENANT_ENV", "the-watchers-value")
 	hostDir := t.TempDir()
 	hostEnv := filepath.Join(hostDir, "host.env")
 	if err := os.WriteFile(hostEnv, []byte("FROM_HOST=yes\n"), 0o644); err != nil {
@@ -65,7 +65,7 @@ func TestTenantIsAlwaysUntrusted(t *testing.T) {
 		},
 		"${env.*}": func() *manifest {
 			mf := &manifest{App: "web"}
-			mf.Run.Env = map[string]string{"X": "${env.QOOQ_TEST_TENANT_ENV}"}
+			mf.Run.Env = map[string]string{"X": "${env.TEST_TENANT_ENV}"}
 			return mf
 		},
 	}

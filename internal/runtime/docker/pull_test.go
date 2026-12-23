@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -64,5 +65,27 @@ func TestPullStillSucceedsOnACleanStream(t *testing.T) {
 	}
 	if id != "sha256:stale" {
 		t.Errorf("id = %q, want the inspected id", id)
+	}
+}
+
+// A pull whose stream reports an error is a pull failure, never a build
+// failure: the build path is echoed to the client as a 422.
+func TestPullStreamErrorIsNotABuildFailure(t *testing.T) {
+	a := pullAdapter(t, `{"errorDetail":{"message":"manifest unknown"},"error":"manifest unknown"}
+`)
+	_, err := a.PullImage(context.Background(), "example/app:v1", runtime.PullOptions{}, "")
+	if err == nil {
+		t.Fatal("a stream error was reported as success")
+	}
+	if errors.Is(err, runtime.ErrBuildFailed) {
+		t.Errorf("pull error matches ErrBuildFailed: %v", err)
+	}
+	var bf *runtime.BuildFailedError
+	if errors.As(err, &bf) {
+		t.Errorf("pull error is a BuildFailedError: %v", err)
+	}
+	var pf *runtime.PullFailedError
+	if !errors.As(err, &pf) || !strings.Contains(pf.Msg, "manifest unknown") {
+		t.Errorf("want a PullFailedError carrying the registry's words, got %v", err)
 	}
 }

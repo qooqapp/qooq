@@ -549,7 +549,7 @@ the watcher config `limits.multiplier`, default `2`). When `requests` is also om
 | `${volume.<name>.target}` / `${volume.<name>.host_path}` | The volume's mount point inside the container / its host path |
 | `${input.NAME}` | The value declared in this manifest's [`inputs:`](#inputs) |
 | `${secret.NAME}` | A named secret of that namespace (see Secrets below) |
-| `${env.NAME}` | An environment variable of the **watcher process** (an operator escape hatch, see the warning below) |
+| `${env.NAME}` | An environment variable of the **watcher process** (an operator escape hatch, see the warning below). qooq's own `QOOQ_*` variables are never readable |
 
 `${host}` comes from qooqd's `-advertise-host` / `QOOQ_ADVERTISE_HOST`; if unset, the primary network interface's
 IPv4 is detected. For an address meant for the browser, just write `http://${host}:8080`; there is no need to hard-code a LAN IP into the repo.

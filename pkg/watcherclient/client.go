@@ -186,7 +186,7 @@ func (c *Client) TriggerTargetWith(ctx context.Context, name string, force bool,
 	if force {
 		q.Set("force", "1")
 	}
-	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+name+"/trigger", opts.query(q)), nil, nil)
+	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+url.PathEscape(name)+"/trigger", opts.query(q)), nil, nil)
 }
 
 // query adds the options to q and returns it.
@@ -230,7 +230,7 @@ func (c *Client) RollbackTarget(ctx context.Context, name string) error {
 
 // RollbackTargetWith is RollbackTarget with ActionOptions.
 func (c *Client) RollbackTargetWith(ctx context.Context, name string, opts ActionOptions) error {
-	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+name+"/rollback", opts.query(url.Values{})), nil, nil)
+	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+url.PathEscape(name)+"/rollback", opts.query(url.Values{})), nil, nil)
 }
 
 // ListDeploys returns the target's most recent finished deploys, newest first

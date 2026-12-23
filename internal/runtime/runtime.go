@@ -54,6 +54,16 @@ func (e *BuildFailedError) Is(target error) bool { return target == ErrBuildFail
 // ErrBuildFailed is the sentinel BuildFailedError matches.
 var ErrBuildFailed = errors.New("build failed")
 
+// PullFailedError is a pull the registry or engine reported as failed inside
+// the response stream (manifest unknown, denied, a layer that failed). It is
+// deliberately NOT a BuildFailedError: that type is echoed to the client as a
+// 422 about the caller's own project, while a pull message comes from a
+// registry and says nothing the caller should be handed verbatim, so it takes
+// the ordinary error path (masked in the response, kept in the log).
+type PullFailedError struct{ Msg string }
+
+func (e *PullFailedError) Error() string { return e.Msg }
+
 // ImageID and ContainerID are opaque, engine-assigned identifiers.
 type (
 	ImageID     string

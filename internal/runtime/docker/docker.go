@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -120,6 +121,13 @@ func (a *Adapter) PullImage(ctx context.Context, ref string, opts runtime.PullOp
 	// success whenever an older copy of the tag was already on the host —
 	// the ImageInspect below then found the stale one.
 	if _, err := drainBuildStream(rc, nil); err != nil {
+		// The shared stream reader reports an in-stream error as a build
+		// failure; a pull is not one, and must not reach the path that
+		// echoes build failures to the client.
+		var bf *runtime.BuildFailedError
+		if errors.As(err, &bf) {
+			err = &runtime.PullFailedError{Msg: bf.Msg}
+		}
 		return "", fmt.Errorf("pull %s: %w", ref, err)
 	}
 	insp, err := a.cli.ImageInspect(ctx, ref)

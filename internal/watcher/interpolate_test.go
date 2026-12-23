@@ -52,14 +52,14 @@ func TestInterpolateUnknownReferenceIsAnError(t *testing.T) {
 }
 
 func TestInterpolateEnvNamespace(t *testing.T) {
-	t.Setenv("QOOQ_TEST_SECRET", "s3cr3t")
+	t.Setenv("TEST_SECRET", "s3cr3t")
 	s := newInterpolationScope(processEnvOnlyResolver())
 
-	got, err := s.expand("${env.QOOQ_TEST_SECRET}")
+	got, err := s.expand("${env.TEST_SECRET}")
 	if err != nil || got != "s3cr3t" {
 		t.Fatalf("expand env = %q err=%v", got, err)
 	}
-	if _, err := s.expand("${env.QOOQ_TEST_DEFINITELY_UNSET}"); err == nil {
+	if _, err := s.expand("${env.TEST_DEFINITELY_UNSET}"); err == nil {
 		t.Error("unset env var should be an error, not an empty string")
 	}
 }
@@ -183,7 +183,7 @@ func TestApplyRunConfigEnvPrecedence(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(clone, ".env"), []byte("SHARED=from-file\nONLY_FILE=yes\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("QOOQ_TEST_PW", "hunter2")
+	t.Setenv("TEST_PW", "hunter2")
 
 	mf := &manifest{
 		App: "demo",
@@ -191,7 +191,7 @@ func TestApplyRunConfigEnvPrecedence(t *testing.T) {
 			EnvFile: []string{".env"},
 			Env: map[string]string{
 				"SHARED":   "from-run-env",
-				"PASSWORD": "${env.QOOQ_TEST_PW}",
+				"PASSWORD": "${env.TEST_PW}",
 				"SELF":     "${component}@${commit}",
 			},
 			Volumes: []manifestMount{{From: "appdata", To: "/app/data"}},

@@ -244,3 +244,45 @@ func TestDeleteSecretIsScopedToItsNamespace(t *testing.T) {
 		t.Fatalf("alice's secret was removed by bob's delete: %v", err)
 	}
 }
+
+// qooq's own variables are never readable from a manifest, even with
+// allow_process_env on: one of them is the key that decrypts every stored
+// credential. Ordinary variables and the QOOQ_SECRET_ route still work.
+func TestEnvReferencesNeverReadQooqInternalVariables(t *testing.T) {
+	t.Setenv("QOOQ_TOKEN", "the-api-token")
+	t.Setenv("QOOQ_WATCHER_SECRET_KEY", "the-passphrase")
+	t.Setenv("QOOQ_SECRET_STRIPE", "sk_live_123")
+	t.Setenv("FOO", "bar")
+
+	res := secretWatcher(t, true).newSecretResolver("team")
+	scope := newInterpolationScope(res)
+	scope.explain = res.explainUnresolved
+	for _, ref := range []string{"${env.QOOQ_TOKEN}", "${env.QOOQ_WATCHER_SECRET_KEY}", "${env.QOOQ_SECRET_STRIPE}"} {
+		got, err := scope.expand(ref)
+		if err == nil {
+			t.Errorf("expand(%q) = %q, want an error", ref, got)
+			continue
+		}
+		if !strings.Contains(err.Error(), "not readable from a manifest") {
+			t.Errorf("expand(%q) error does not explain itself: %v", ref, err)
+		}
+	}
+	if got, err := scope.expand("${env.FOO}"); err != nil || got != "bar" {
+		t.Errorf("${env.FOO} = %q, %v", got, err)
+	}
+	if got, err := scope.expand("${secret.STRIPE}"); err != nil || got != "sk_live_123" {
+		t.Errorf("${secret.STRIPE} via QOOQ_SECRET_STRIPE = %q, %v", got, err)
+	}
+}
+
+// buildCommandEnv and ${env.*} share one rule for what is qooq's own.
+func TestIsQooqInternalEnv(t *testing.T) {
+	for name, want := range map[string]bool{
+		"QOOQ_TOKEN": true, "QOOQ_SECRET_X": true, "QOOQ_": true,
+		"FOO": false, "MY_QOOQ_X": false, "qooq_token": false,
+	} {
+		if got := isQooqInternalEnv(name); got != want {
+			t.Errorf("isQooqInternalEnv(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

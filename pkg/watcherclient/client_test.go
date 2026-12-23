@@ -517,3 +517,25 @@ func keysOf(m map[string]json.RawMessage) []string {
 	}
 	return out
 }
+
+// A target name goes into the path escaped, like every other method does it;
+// otherwise a "?" or "/" in one would change which route is called.
+func TestTriggerAndRollbackEscapeTheName(t *testing.T) {
+	const name = "a b?x=1/rollback"
+	calls := map[string]func(*Client) error{
+		"trigger":  func(c *Client) error { return c.TriggerTarget(context.Background(), name, false) },
+		"rollback": func(c *Client) error { return c.RollbackTarget(context.Background(), name) },
+	}
+	for verb, call := range calls {
+		c, got := newServer(t, http.StatusNoContent, ``)
+		if err := call(c); err != nil {
+			t.Fatalf("%s: %v", verb, err)
+		}
+		if want := "/v1/targets/" + name + "/" + verb; got.path != want {
+			t.Errorf("%s path = %q, want %q", verb, got.path, want)
+		}
+		if got.rawQuery != "" {
+			t.Errorf("%s: the name leaked into the query: %q", verb, got.rawQuery)
+		}
+	}
+}

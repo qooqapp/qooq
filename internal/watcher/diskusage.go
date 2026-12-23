@@ -74,39 +74,102 @@ func measureMounts(root string) (byNS, byComp map[string]int64, err error) {
 	}
 	byNS, byComp = map[string]int64{}, map[string]int64{}
 	for _, e := range entries {
-		// The trash (see trashDirName) is not a namespace: counting it as one
-		// would report usage for a tenant called ".trash".
-		if !e.IsDir() || e.Name() == trashDirName {
+		if !e.IsDir() {
+			continue
+		}
+		// The trash (see trashDirName) is not a namespace, but what is in it
+		// is still the namespace's data on this disk: counted toward the
+		// namespace it came from, so moving a database aside does not make
+		// its size vanish from the figure a quota is held against.
+		if e.Name() == trashDirName {
+			trashed, _ := os.ReadDir(filepath.Join(root, trashDirName))
+			for _, ns := range trashed {
+				if !ns.IsDir() {
+					continue
+				}
+				byNS[ns.Name()] += dirBytes(filepath.Join(root, trashDirName, ns.Name()), nil)
+			}
 			continue
 		}
 		nsDir := filepath.Join(root, e.Name())
-		var total int64
-		// Errors inside one namespace (a file removed mid-walk) skip that
-		// entry rather than the whole measurement.
-		_ = filepath.WalkDir(nsDir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
+		byNS[e.Name()] += dirBytes(nsDir, func(rel string, size int64) {
+			if comp, _, ok := strings.Cut(rel, "/"); ok {
+				byComp[e.Name()+"/"+comp] += size
 			}
-			if d.Type().IsRegular() {
-				if info, ierr := d.Info(); ierr == nil {
-					total += info.Size()
-					if rel, rerr := filepath.Rel(nsDir, path); rerr == nil {
-						if comp, _, ok := strings.Cut(filepath.ToSlash(rel), "/"); ok {
-							byComp[e.Name()+"/"+comp] += info.Size()
-						}
+		})
+	}
+	return byNS, byComp, nil
+}
+
+// dirBytes totals the regular files under dir without following links. Errors
+// inside the walk (a file removed mid-walk) skip that entry rather than the
+// whole measurement. each, when set, sees every file's slash path relative to
+// dir and its size.
+func dirBytes(dir string, each func(rel string, size int64)) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.Type().IsRegular() {
+			if info, ierr := d.Info(); ierr == nil {
+				total += info.Size()
+				if each != nil {
+					if rel, rerr := filepath.Rel(dir, path); rerr == nil {
+						each(filepath.ToSlash(rel), info.Size())
 					}
 				}
 			}
-			return nil
-		})
-		byNS[e.Name()] = total
+		}
+		return nil
+	})
+	return total
+}
+
+// emptyTrash retries deleting everything moved under mounts.dir/.trash (see
+// trashComponentData). Data lands there because a delete failed, usually on
+// files owned by the container's user; the failure may have been temporary
+// (a container still stopping), and a partial delete still frees space, so
+// each pass removes what it can. Entries that still resist are left and tried
+// again next pass. Returns how many top-level entries are gone.
+func emptyTrash(root string) (removed int) {
+	trash := filepath.Join(root, trashDirName)
+	// A .trash that is a link would aim the deletes below at wherever it
+	// points; measureMounts skips it for the same reason.
+	if fi, err := os.Lstat(trash); err != nil || !fi.IsDir() {
+		return 0
 	}
-	return byNS, byComp, nil
+	nsDirs, err := os.ReadDir(trash)
+	if err != nil {
+		return 0
+	}
+	for _, ns := range nsDirs {
+		nsPath := filepath.Join(trash, ns.Name())
+		if !ns.IsDir() {
+			continue
+		}
+		items, err := os.ReadDir(nsPath)
+		if err != nil {
+			continue
+		}
+		for _, it := range items {
+			if os.RemoveAll(filepath.Join(nsPath, it.Name())) == nil {
+				removed++
+			}
+		}
+		// The emptied namespace directory itself stays: trashComponentData
+		// creates it and then renames into it, and removing it between those
+		// two steps would leave the data where a same-name redeploy finds it.
+	}
+	return removed
 }
 
 // runDiskUsageLoop measures now, then every diskUsageInterval, until ctx ends.
 func (w *Watcher) runDiskUsageLoop(ctx context.Context) {
 	measure := func() {
+		if n := emptyTrash(w.mountsDir); n > 0 {
+			w.log.Info("deleted data that earlier could not be removed", zap.Int("entries", n))
+		}
 		byNS, byComp, err := measureMounts(w.mountsDir)
 		if err != nil {
 			w.log.Warn("disk usage: measuring mounts failed", zap.String("dir", w.mountsDir), zap.Error(err))

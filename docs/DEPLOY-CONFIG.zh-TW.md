@@ -541,7 +541,7 @@ watcher config `limits.multiplier` 決定，預設 `2`）。`requests` 也沒寫
 | `${volume.<名稱>.target}` / `${volume.<名稱>.host_path}` | volume 在容器內的掛載點／host 路徑 |
 | `${input.NAME}` | 這份 manifest 的 [`inputs:`](#inputs) 宣告的值 |
 | `${secret.NAME}` | 該 namespace 的具名 secret（見下方 Secrets） |
-| `${env.NAME}` | **watcher 進程**的環境變數（operator 逃生口，見下方警告） |
+| `${env.NAME}` | **watcher 進程**的環境變數（operator 逃生口，見下方警告）。qooq 自己的 `QOOQ_*` 變數一律讀不到 |
 
 `${host}` 來自 qooqd 的 `-advertise-host`／`QOOQ_ADVERTISE_HOST`，沒設就偵測主要網卡的
 IPv4。要給瀏覽器用的位址寫 `http://${host}:8080` 就好，不必把區網 IP 寫死進 repo。

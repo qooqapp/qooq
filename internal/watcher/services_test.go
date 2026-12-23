@@ -89,11 +89,11 @@ func TestResolveServicePasswordIsStable(t *testing.T) {
 
 func TestResolveServiceExplicitPasswordWins(t *testing.T) {
 	w := testWatcher(t, "open")
-	t.Setenv("QOOQ_TEST_DB_PW", "operator-chosen")
+	t.Setenv("TEST_DB_PW", "operator-chosen")
 	state := map[string]serviceState{"db": {Password: "generated"}}
 
 	svc, changed, err := w.resolveService(&Target{Name: "demo", ComponentName: "demo"}, "",
-		"db", manifestService{Type: "postgres", Password: "${env.QOOQ_TEST_DB_PW}"}, state, newInterpolationScope(w.newSecretResolver("default")))
+		"db", manifestService{Type: "postgres", Password: "${env.TEST_DB_PW}"}, state, newInterpolationScope(w.newSecretResolver("default")))
 	if err != nil {
 		t.Fatal(err)
 	}
