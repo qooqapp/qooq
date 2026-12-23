@@ -1743,6 +1743,36 @@ paths:
               schema: {$ref: '#/components/schemas/StackResponse'}
         '404': {description: No such stack.}
 
+  /v1/version:
+    get:
+      summary: Which build of the watcher is answering
+      description: >
+        The same values `qooq-watcher -version` prints. version is the
+        release the binary was built as, or "dev" for a build without
+        injected values; commit is the short commit, empty when unknown.
+        Watchers older than this endpoint answer 404.
+      operationId: getVersion
+      responses:
+        '200':
+          description: Build version.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, commit]
+                properties:
+                  version:
+                    type: string
+                    example: "0.8.7"
+                  commit:
+                    type: string
+                    example: "b1cfd13"
+        '401':
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /v1/backup:
     get:
       summary: Download a consistent snapshot of the watcher's sqlite database

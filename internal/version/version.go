@@ -51,3 +51,7 @@ func short(rev string) string {
 	}
 	return rev
 }
+
+// ShortCommit is the commit this build came from (7 characters), or "" when
+// it is not known. Same source as String.
+func ShortCommit() string { return commit() }

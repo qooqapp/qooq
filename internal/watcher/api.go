@@ -131,6 +131,7 @@ func (w *Watcher) registerRoutes(r *gin.Engine) {
 	r.POST("/v1/stacks/:name/resume", chain(w.handleResumeStack)...)
 
 	r.GET("/v1/backup", chain(w.handleBackup)...)
+	r.GET("/v1/version", chain(w.handleVersion)...)
 	r.POST("/v1/webhook/:name", w.handleWebhook) // exempt, see doc comment above
 
 	// Docs are unauthenticated (like /healthz): they describe API shape, not data.

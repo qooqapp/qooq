@@ -107,6 +107,14 @@ func (c *Client) CreateTarget(ctx context.Context, req CreateTargetRequest) (*Ta
 }
 
 // ListTargets returns every watch target.
+// Version reports which build of the watcher is answering (GET /v1/version).
+// A watcher older than this endpoint answers 404.
+func (c *Client) Version(ctx context.Context) (VersionResponse, error) {
+	var out VersionResponse
+	err := c.do(ctx, http.MethodGet, "/v1/version", nil, &out)
+	return out, err
+}
+
 func (c *Client) ListTargets(ctx context.Context) ([]TargetResponse, error) {
 	var out []TargetResponse
 	if err := c.do(ctx, http.MethodGet, "/v1/targets", nil, &out); err != nil {

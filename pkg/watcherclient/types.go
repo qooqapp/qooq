@@ -413,3 +413,11 @@ type UploadSourceResponse struct {
 	BuildGeneration uint64 `json:"build_generation"`
 	BuildQueued     bool   `json:"build_queued"`
 }
+
+// VersionResponse is GET /v1/version: the build of the watcher answering.
+// Version is the release (e.g. "0.8.7") or "dev" for an uninjected build;
+// Commit is the short commit, "" when unknown.
+type VersionResponse struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+}
