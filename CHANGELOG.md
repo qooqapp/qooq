@@ -3,7 +3,7 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
-## Unreleased
+## v0.8.7 — 2026-12-23
 
 - The watcher answers `GET /v1/version` with `{"version","commit"}`, the same values `qooq-watcher -version`
   prints ("dev" for a build without injected values), behind the same token as the rest of `/v1`.
