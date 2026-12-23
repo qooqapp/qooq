@@ -68,6 +68,11 @@ vuln:
 install-test:
 	@bash scripts/install-test.sh
 
+## probe-test: skill 的 wait-and-verify.sh 參數解析與 endpoint probe（redirect 只跟同一個 origin），對本機 stand-in server，不需要 docker，幾秒
+.PHONY: probe-test
+probe-test:
+	@bash scripts/probe-test.sh
+
 ## smoke-multi: 三個互相依賴的專案，從 git push 到彼此打得通——約 2–3 分鐘
 ## 存在理由：有一整類 bug 只在多個專案同時存在時才現形，smoke.sh 永遠碰不到
 ## （${namespace} 空字串、service 每輪重建、health probe 打到別人——2026-09 三個實例，

@@ -200,9 +200,12 @@ type Watcher struct {
 	// read it through buildNode(), never directly.
 	buildClient *client.Client
 	// baseRefresh re-pulls the images builds start FROM (baserefresh.go).
-	baseRefresh  *baseRefresher
-	log          *zap.Logger
-	cancel       context.CancelFunc
+	baseRefresh *baseRefresher
+	log         *zap.Logger
+	cancel      context.CancelFunc
+	// lifeCtx ends when the watcher stops (OnStop cancels it): what a git
+	// fetch runs under, so shutting down does not wait out a 10-minute clone.
+	lifeCtx      context.Context
 	backupCancel context.CancelFunc
 	// disk is the last per-namespace data measurement (diskusage.go).
 	disk         diskUsage
@@ -387,7 +390,7 @@ func (m *Watcher) sshHostKey() sshHostKeyPolicy {
 // policy, and (managed deployments only) the way to fetch a GitHub App clone credential.
 func (m *Watcher) gitAuth() gitAuth {
 	return gitAuth{hostKey: m.sshHostKey(), appToken: m.appCloneAuth(),
-		fetchTimeout: m.gitFetchTimeout, maxCloneBytes: m.gitMaxCloneBytes}
+		fetchTimeout: m.gitFetchTimeout, maxCloneBytes: m.gitMaxCloneBytes, parent: m.lifeCtx}
 }
 
 func Module(scope string) fx.Option {
@@ -671,6 +674,7 @@ func (m *Watcher) OnStart(ctx context.Context) error {
 
 	sweepCtx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
+	m.lifeCtx = sweepCtx
 	m.namespaceBuilds = viper.GetInt(configNamespaceBuilds)
 	if m.namespaceBuilds < 0 {
 		m.log.Warn("sweep.builds_per_namespace must be >= 0, treating as no limit",

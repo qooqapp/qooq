@@ -34,7 +34,9 @@ func (w *Watcher) reserveAddress(ctx context.Context, t *Target, image string, m
 // once the target is gone. A deploy that happened already used it up; one
 // that never happened would otherwise hold its ports forever.
 func (w *Watcher) releaseReservation(ctx context.Context, t *Target) {
-	if w.client == nil {
+	if w.client == nil || checkDeploySpecReadable(t) != nil {
+		// Not knowing the namespace, releasing would free the operator's
+		// reservation of the same name.
 		return
 	}
 	ref := w.componentRefFor(t)

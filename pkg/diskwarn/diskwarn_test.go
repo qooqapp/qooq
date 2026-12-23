@@ -1,6 +1,7 @@
 package diskwarn
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -53,5 +54,28 @@ func TestFreeReadsThisMachine(t *testing.T) {
 	}
 	if err != nil || free == 0 {
 		t.Fatalf("Free = %d, %v", free, err)
+	}
+}
+
+func TestSpaceAgreesWithFree(t *testing.T) {
+	dir := t.TempDir()
+	free, total, err := Space(dir)
+	if errors.Is(err, ErrUnsupported) {
+		t.Skip("not measured on this platform")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total == 0 || free > total {
+		t.Fatalf("free=%d total=%d", free, total)
+	}
+	f, err := Free(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Other writers on the machine move it between the two calls; same order
+	// of magnitude is the claim.
+	if f > total || f < free/2 {
+		t.Errorf("Free=%d, Space free=%d", f, free)
 	}
 }

@@ -244,6 +244,15 @@ func (e errCheckoutTooLarge) Error() string {
 		"keep large files out of it (build artifacts, media, datasets)", e.limit)
 }
 
+// errCheckoutTooManyFiles is a tenant clone with more files than a checkout
+// may create here.
+type errCheckoutTooManyFiles struct{ limit int }
+
+func (e errCheckoutTooManyFiles) Error() string {
+	return fmt.Sprintf("the repository has more than %d files, more than a checkout may create here; "+
+		"keep generated files and dependencies (node_modules, vendor) out of it", e.limit)
+}
+
 // withCloneBudget makes the guarded requests made under ctx share one byte
 // budget of limit. limit <= 0 leaves ctx unchanged.
 func withCloneBudget(ctx context.Context, limit int64) context.Context {

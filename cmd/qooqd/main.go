@@ -282,11 +282,11 @@ func main() {
 		// root is inside a VM and not a path on this machine at all, and a
 		// warning is not worth refusing to start over.
 		diskPath := *buildDiskPathFlag
-		if _, _, err := freeDisk(diskPath); err != nil {
+		if _, _, err := diskwarn.Space(diskPath); err != nil {
 			log.Info("low-disk warning off: cannot read free space on -build-disk-path", "path", diskPath, "err", err)
 			warnFree = 0
 		} else {
-			diskFree = func() (uint64, uint64, error) { return freeDisk(diskPath) }
+			diskFree = func() (uint64, uint64, error) { return diskwarn.Space(diskPath) }
 		}
 	}
 	if minFree > 0 {
@@ -294,7 +294,7 @@ func main() {
 		// Checked once here so a wrong path is said at start, not as a warning
 		// before every build. On a Mac, docker's data root lives inside a VM
 		// and is not a path on this machine at all.
-		free, total, err := freeDisk(diskPath)
+		free, total, err := diskwarn.Space(diskPath)
 		if err != nil {
 			log.Error("invalid -build-disk-path: cannot read free space", "path", diskPath, "err", err)
 			os.Exit(1)
@@ -315,7 +315,7 @@ func main() {
 		// path and stayed quiet about the wrong one. A warning that fires on
 		// correct settings is the kind people learn to ignore.
 		checkImageStoreDisk(log, rt, diskPath)
-		diskFree = func() (uint64, uint64, error) { return freeDisk(diskPath) }
+		diskFree = func() (uint64, uint64, error) { return diskwarn.Space(diskPath) }
 	}
 	svc.SetBuildLimits(core.BuildLimits{
 		Timeout:            *buildTimeoutFlag,

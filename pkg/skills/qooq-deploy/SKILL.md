@@ -435,8 +435,11 @@ zero-downtime swap yet), show the error, fix it and deploy again.
 — or, for an API with nothing at `/`, a route you saw in the source that answers a plain GET.
 
 The script waits for the component to be Running, takes the URL qooqd reports, and requests
-it with an HTTP status check (redirects followed). **Anything but a 2xx is a failure**: the
-line starts with `FAIL:` and the exit code is 1. When the app itself is the problem the script
+it with an HTTP status check. Redirects on the app's own host name are followed (`/` to
+`/login`, http to https); one to another host is not requested — the script prints
+`NOTE: ... redirects to another host` and counts it as the app answering (an external sign-in
+page, say). Otherwise **anything but a 2xx is a failure**: the line starts with `FAIL:` and
+the exit code is 1. When the app itself is the problem the script
 ends with `--- last output of <name> ---`: read it and fix the code before anything else — it
 is usually the whole answer (a stack trace). A 404 (`that path is not served`) means the path
 is wrong or the app is not serving what you expected; check the source rather than reporting

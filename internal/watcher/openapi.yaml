@@ -49,7 +49,11 @@ components:
         Display name of whoever asked (for example "alice"), recorded on the
         deploy history row of the deploy this request causes. Optional;
         control and formatting characters are removed and it is cut to 64
-        characters.
+        characters. It is a label the caller supplies, not an identity the
+        watcher checks: anyone holding the watcher token can write any name.
+        A deployment that needs to know who did what keeps that record where
+        the person signed in (for example a control plane in front of the
+        watcher), not here.
 
   schemas:
     ErrorResponse:
@@ -737,7 +741,9 @@ components:
             manifest.
         actor:
           type: string
-          description: The actor passed with the request that caused it, if any.
+          description: >
+            The actor passed with the request that caused it, if any. Supplied
+            by the caller and not verified (see the actor parameter).
         revision:
           type: string
           description: >
@@ -1023,6 +1029,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >
+            The target's stored deploy_spec cannot be read, so it is not known
+            which component to remove. Pass keep_component=1 to delete the
+            target alone.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '423':
           description: A deploy of this target is in progress; retry once it finishes.
           content:
@@ -1079,7 +1094,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Nothing deployed, or no earlier version to go back to.
+          description: Nothing deployed, or no earlier version to go back to, or the target's stored deploy_spec cannot be read.
           content:
             application/json:
               schema:
@@ -1128,9 +1143,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: >
-            The target has nothing deployed yet. Not a 404: the target exists,
-            and 404 would read as "no such project" to a caller that just
-            listed it.
+            The target has nothing deployed yet, or its stored deploy_spec
+            cannot be read (its namespace is unknown). Not a 404: the target
+            exists, and 404 would read as "no such project" to a caller that
+            just listed it.
           content:
             application/json:
               schema:
@@ -1178,7 +1194,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: The target has nothing deployed yet.
+          description: The target has nothing deployed yet, or its stored deploy_spec cannot be read.
           content:
             application/json:
               schema:
@@ -1383,14 +1399,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >
+            The target cannot be deployed now: a usage hold (quota_hold) is
+            set, or its stored deploy_spec cannot be read, so its namespace is
+            unknown (fix it with PUT /v1/targets/{name}).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: The image's registry is not allowed for this namespace (tenant.allowed_registries).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '423':
           description: >
             Another watcher sharing this database is working on the target
             (it holds the target's claim). Retry once it has finished.
-            content:
-              application/json:
-                schema:
-                  $ref: '#/components/schemas/ErrorResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The registry check could not be made right now; retry later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '413':
           description: The JSON request body is larger than 4 MiB.
           content:

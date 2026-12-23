@@ -77,7 +77,14 @@ type gitAuth struct {
 	// write (checkoutWithinLimit); zero means
 	// defaultMaxCloneBytes. The operator's own repositories are not capped.
 	maxCloneBytes int64
+	// parent is the watcher's lifetime; nil (tests, one-off callers) means
+	// a fetch is bounded by its timeout alone.
+	parent context.Context
 }
+
+// maxCheckoutFiles is the most files a tenant checkout may create. A var so a
+// test need not commit fifty thousand files.
+var maxCheckoutFiles = maxUploadEntries
 
 const (
 	defaultCloneTimeout  = 10 * time.Minute
@@ -93,7 +100,11 @@ func (ga gitAuth) fetchContext(t *Target) (context.Context, context.CancelFunc) 
 	if timeout <= 0 {
 		timeout = defaultCloneTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	parent := ga.parent
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	if isTenantSource(t) {
 		ctx = withCloneBudget(ctx, ga.cloneLimit())
 	}
@@ -110,6 +121,11 @@ func (ga gitAuth) fetchErr(ctx context.Context, err error) error {
 	// reader's error.
 	if b, ok := ctx.Value(cloneBudgetKey{}).(*cloneBudget); ok && b.used.Load() > b.limit {
 		return errCloneTooLarge{limit: b.limit}
+	}
+	// The watcher stopping is not the repository's fault: not counted toward
+	// giving up, and said as what it is.
+	if ga.parent != nil && ga.parent.Err() != nil {
+		return notTheRepository(fmt.Errorf("%w (the watcher is stopping)", err))
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		timeout := ga.fetchTimeout
@@ -351,7 +367,8 @@ func (ga gitAuth) cloneLimit() int64 {
 // this; one stored as a delta is resolved in memory), counted once per path
 // because that is what a checkout writes. Over limit, nothing is written and the error names
 // git.max_clone_bytes. Submodules are not in the sum and not checked out,
-// as before (the clone never fetched them).
+// as before (the clone never fetched them). More than maxCheckoutFiles files
+// is refused the same way.
 func checkoutWithinLimit(repo *git.Repository, commit plumbing.Hash, limit int64) error {
 	c, err := repo.CommitObject(commit)
 	if err != nil {
@@ -362,16 +379,27 @@ func checkoutWithinLimit(repo *git.Repository, commit plumbing.Hash, limit int64
 		return fmt.Errorf("read HEAD tree after clone: %w", err)
 	}
 	var total int64
+	files := 0
 	stop := errors.New("over the limit")
+	tooMany := errors.New("too many files")
 	err = tree.Files().ForEach(func(f *object.File) error {
 		total += f.Size
 		if total > limit {
 			return stop
 		}
+		// Bytes alone miss a tree of a million empty files: one blob in the
+		// pack, a million inodes on the node's disk. The same cap as an
+		// upload's entries (untar.go).
+		if files++; files > maxCheckoutFiles {
+			return tooMany
+		}
 		return nil
 	})
 	if errors.Is(err, stop) {
 		return errCheckoutTooLarge{limit: limit}
+	}
+	if errors.Is(err, tooMany) {
+		return errCheckoutTooManyFiles{limit: maxCheckoutFiles}
 	}
 	if err != nil {
 		return fmt.Errorf("measure HEAD tree after clone: %w", err)

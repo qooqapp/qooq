@@ -25,14 +25,3 @@ func sameFilesystem(a, b string) (bool, error) {
 	}
 	return sa.Dev == sb.Dev, nil
 }
-
-// freeDisk reports free (available to unprivileged writers) and total bytes on
-// the filesystem holding path.
-func freeDisk(path string) (free, total uint64, err error) {
-	var st unix.Statfs_t
-	if err := unix.Statfs(path, &st); err != nil {
-		return 0, 0, err
-	}
-	bs := uint64(st.Bsize)
-	return uint64(st.Bavail) * bs, uint64(st.Blocks) * bs, nil
-}

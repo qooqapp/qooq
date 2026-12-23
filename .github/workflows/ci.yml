@@ -49,6 +49,7 @@ jobs:
       # install.sh 是唯一沒有東西 import 的產物：只有實跑才測得到它壞了。
       # 全部打本機的 stand-in server，不碰網路也不需要 docker。
       - run: make install-test
+      - run: make probe-test
 
   # macOS is where most people run qooq, and it has code that only compiles
   # there (hostmem_darwin.go, the launchd half of `qooq service`, the process
@@ -66,6 +67,7 @@ jobs:
       - run: make test
       - run: make build
       - run: make install-test
+      - run: make probe-test
 
   # The end-to-end checks: real Docker, real git, real HTTP, through the qooq
   # CLI exactly as a user would run it. Unit tests cannot see a whole class of

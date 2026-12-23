@@ -340,7 +340,9 @@ func sanitizeActor(s string) string {
 	return strings.TrimSpace(truncateRunes(sanitizeText(s, false), actorMax))
 }
 
-// actorFrom is the request's ?actor=, sanitized.
+// actorFrom is the request's ?actor=, sanitized. It is the caller's label,
+// not an identity: the watcher has one token and no notion of who holds it.
+// Who really did something is recorded where the person signed in.
 func actorFrom(c *gin.Context) string {
 	return sanitizeActor(c.Query("actor"))
 }

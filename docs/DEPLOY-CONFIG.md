@@ -716,6 +716,8 @@ QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # default 1 GiB: shared-node namesp
   summed over its requests, and to the size of the files the checkout would write (measured before anything is
   written, so a small, highly compressed download cannot unpack into gigabytes). Past either, the clone fails with an
   error that names the setting. Your own repositories are not capped.
+- The same namespaces' checkouts are also limited to 50,000 files (the same as an upload's entries), not configurable:
+  a tree of many empty files costs almost nothing to download but an inode per file on the node.
 - Either set to zero or a negative value: the watcher refuses to start.
 
 ### Image Registries on Shared Nodes: `tenant.allowed_registries`

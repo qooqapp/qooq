@@ -3,6 +3,27 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.10 — 2026-12-24
+
+- Health checks no longer restart a working app after a laptop wakes. For 60s after a gap between probes (the host
+  slept), failed probes are not counted, and the gap is measured from the end of the previous probe, so a slow probe
+  is not mistaken for a sleep.
+- A restart whose removal of the old container gets no answer from the container engine (a docker VM asleep) waits
+  and retries (30s, doubling, up to 5 minutes) instead of failing, and the exit of that removal, carried out once the
+  engine is back, is no longer counted as a crash.
+- Builds ask the engine for the classic builder by name. The shared-node registry allowlist and build-step tracking
+  are only right for it; an engine without it now fails the build instead of switching builders silently.
+- The watcher refuses to clone, build, deploy, stop, start, roll back or remove the component of a target whose stored
+  `deploy_spec` cannot be read (409), instead of treating it as belonging to no namespace, which shared-node checks
+  read as the operator's own and component lookups as `default`. `DELETE ?keep_component=1` still removes the row.
+- Shared-node checkouts are limited to 50,000 files.
+- A git fetch is cancelled when the watcher stops, instead of running out its timeout; that is not counted as the
+  repository failing.
+- Deploy skill: `wait-and-verify.sh` refuses `--expect`, `--path` or `--target` with no value (it looped forever),
+  and follows redirects only while they stay on the app's host name, http to https included (one to another host is
+  reported, not requested).
+- The API docs say plainly that the deploy history `actor` is a label the caller supplies, not a verified identity.
+
 ## v0.8.9 — 2026-12-23
 
 - `pkg/controlclient`: `CLITokenResponse` carries what a browser sign-in's token may do (`token_id`, `name`, `preset`,

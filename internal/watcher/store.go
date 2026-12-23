@@ -111,12 +111,30 @@ func qualifiedName(namespace, name string) string {
 // deploy spec that will not parse is reported as the empty namespace: the
 // pipeline surfaces that failure itself, and guessing here would only turn one
 // clear error into two.
+//
+// A deploy_spec that does not parse yields "", which every tenancy check reads
+// as "not a tenant" (and targetNamespace reads as default). So nothing may act
+// on such a target: every entry point that contacts a remote, builds, or finds
+// its component (componentFor, removeComponentFor, dropping a service,
+// releasing a reservation) calls checkDeploySpecReadable first.
 func namespaceOf(t *Target) string {
 	spec, err := parseDeploySpec(t.DeploySpec)
 	if err != nil {
 		return ""
 	}
 	return spec.Namespace
+}
+
+// errDeploySpecUnreadable refuses to act on a target whose stored deploy_spec
+// does not parse: its namespace is unknown, and an unknown namespace must not
+// be treated as the operator's own.
+var errDeploySpecUnreadable = errors.New("the target's stored deploy_spec cannot be read, so its namespace is unknown; fix it with PUT /v1/targets/{name}")
+
+func checkDeploySpecReadable(t *Target) error {
+	if _, err := parseDeploySpec(t.DeploySpec); err != nil {
+		return fmt.Errorf("%w: %v", errDeploySpecUnreadable, err)
+	}
+	return nil
 }
 
 func createTarget(db *gorm.DB, t *Target) error {

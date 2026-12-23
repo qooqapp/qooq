@@ -468,7 +468,11 @@ func (w *Watcher) handleDeleteTarget(c *gin.Context) {
 	}
 	if c.Query("keep_component") != "1" {
 		if err := w.removeComponentFor(c.Request.Context(), t); err != nil {
-			respondErr(c, http.StatusBadGateway, err)
+			status := http.StatusBadGateway
+			if errors.Is(err, errDeploySpecUnreadable) {
+				status = http.StatusConflict
+			}
+			respondErr(c, status, err)
 			return
 		}
 	}
@@ -541,7 +545,7 @@ func (w *Watcher) lifecycleAction(c *gin.Context, do func(*Watcher, context.Cont
 	}
 	if err := do(w, c.Request.Context(), t); err != nil {
 		switch {
-		case errors.Is(err, errNoComponent), errors.Is(err, errNothingToRollBack):
+		case errors.Is(err, errNoComponent), errors.Is(err, errNothingToRollBack), errors.Is(err, errDeploySpecUnreadable):
 			respondErr(c, http.StatusConflict, err)
 		case errors.Is(err, errNoDaemon):
 			respondErr(c, http.StatusServiceUnavailable, err)
@@ -643,6 +647,10 @@ func (w *Watcher) handleDeployTarget(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
+	if err := checkDeploySpecReadable(t); err != nil {
+		respondErr(c, http.StatusConflict, err)
+		return
+	}
 	// The image's registry is contacted by qooqd on this target's behalf, so
 	// the same refusal as the image poll (dialguard.go). A refused request,
 	// not a deploy that failed: the row is left as it was.
@@ -833,6 +841,9 @@ func (w *Watcher) handleAppLogs(c *gin.Context) {
 	switch {
 	case errors.Is(err, errNoDaemon):
 		respondErr(c, http.StatusServiceUnavailable, err)
+		return
+	case errors.Is(err, errDeploySpecUnreadable):
+		respondErr(c, http.StatusConflict, err)
 		return
 	case err != nil:
 		respondErr(c, http.StatusBadGateway, err)

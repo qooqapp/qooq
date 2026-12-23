@@ -40,18 +40,27 @@ VERIFY_PATH="/"
 DO_TRIGGER=""
 FORCE=""
 EXPECT=""
+# An option that takes a value and is last with none: `shift 2` with one
+# argument left fails without shifting, and the loop never ends.
+need_value() {
+  if [ $# -lt 2 ] || [ -z "$2" ]; then
+    echo "FAIL: $1 needs a value" >&2
+    exit 2
+  fi
+}
 while [ $# -gt 0 ]; do
   case "$1" in
-    --target)  TARGET="$2"; shift 2 ;;
-    --path)    VERIFY_PATH="$2"; shift 2 ;;
+    --target)  need_value "$@"; TARGET="$2"; shift 2 ;;
+    --path)    need_value "$@"; VERIFY_PATH="$2"; shift 2 ;;
     --trigger) DO_TRIGGER=1; shift ;;
     --force)   FORCE=1; shift ;;
-    --expect)  EXPECT="${2:-}"; shift 2 ;;
+    --expect)  need_value "$@"; EXPECT="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
 
 . "$(cd "$(dirname "$0")" && pwd)/resolve-qooq.sh"
+. "$(cd "$(dirname "$0")" && pwd)/probe-endpoint.sh"
 qooq_resolve || { echo "FAIL: $QOOQ_RESOLVE_ERROR" >&2; exit 1; }
 ADDR="${QOOQ_ADDR:-http://127.0.0.1:7777}"
 WADDR="${QOOQ_WATCHER_ADDR:-http://127.0.0.1:7778}"
@@ -442,14 +451,10 @@ ENDPOINT="${LAN_EP:-${LOCAL_EP:-$LOCAL_URL}}"
 # What has to be verified is that the URL reported to the user actually works.
 # 127.0.0.1 would pass and prove nothing about the phone on the same network,
 # which is what the user is going to try.
-# One request, so the body and the status describe the same answer. Redirects
-# are followed (a / that sends the browser to /login is a page that works);
-# the status checked is the final one.
-OUT=$(curl -sL --max-redirs 5 -m 8 -w '\n%{http_code}' "$ENDPOINT$VERIFY_PATH" 2>/dev/null)
-CODE="${OUT##*$'\n'}"
-BODY="${OUT%$'\n'*}"
-[ "$OUT" = "$CODE" ] && BODY=""
-case "$CODE" in [0-9][0-9][0-9]) ;; *) CODE=000 ;; esac
+# Redirects on the app's own host name are followed (http to https included);
+# one to another host is not (see probe-endpoint.sh) and counts as the app
+# answering.
+probe_endpoint "$ENDPOINT" "$VERIFY_PATH"
 
 echo "HTTP: $CODE"
 echo "ENDPOINT_LAN=$LAN_EP"
@@ -475,6 +480,10 @@ read -r phase_after _ <<<"$COMPONENT_STATE"
 # answer (an auth-only API). 000 never counts: nothing answered.
 CODE_OK=""
 [ "${CODE:0:1}" = 2 ] && CODE_OK=1
+if [ -n "$REDIRECT_AWAY" ]; then
+  CODE_OK=1
+  echo "NOTE: HTTP ${CODE} redirects to another host (${REDIRECT_AWAY:0:200}); not followed, counted as the app answering"
+fi
 if [ -z "$CODE_OK" ] && [ -n "$EXPECT" ] && [ "$CODE" != 000 ]; then
   case ",${EXPECT// /}," in *",${CODE},"*) CODE_OK=1; echo "NOTE: HTTP ${CODE} accepted (--expect ${EXPECT})" ;; esac
 fi

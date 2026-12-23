@@ -707,6 +707,8 @@ QOOQ_WATCHER_GIT_MAX_CLONE_BYTES=1073741824  # 預設 1 GiB：只對共用節點
 - **`git.max_clone_bytes`** 只對共用節點上的 namespace（`<account>--<ns>`）生效，管兩件事：一次 clone 所有請求加總能下載多少，
   以及 checkout 會寫出的檔案加總多大（寫入任何檔案之前先量，所以壓縮率極高的小下載量不會解開成好幾 GB）。
   任一項超過就失敗，錯誤訊息點名這個設定。你自己的 repo 不設上限。
+- 這些 namespace 的 checkout 另外限制最多 50,000 個檔案（跟上傳的檔案數上限相同），不能調整：
+  一大堆空檔案幾乎不用下載量，但每個檔案都佔節點的一個 inode。
 - 任一個設成 0 或負數：watcher 拒絕啟動。
 
 ### 共用節點的 image registry 白名單：`tenant.allowed_registries`

@@ -32,12 +32,3 @@ func TooLarge(err error) bool {
 
 // ErrTooLarge is the message a 413 carries.
 var ErrTooLarge = fmt.Errorf("request body is larger than %d bytes", MaxJSONBodyBytes)
-
-// DecodeStatus is the status for a failed JSON decode: 413 when the body was
-// over the cap, 400 otherwise.
-func DecodeStatus(err error) int {
-	if TooLarge(err) {
-		return http.StatusRequestEntityTooLarge
-	}
-	return http.StatusBadRequest
-}

@@ -58,6 +58,13 @@ func (a *Adapter) BuildImage(ctx context.Context, buildCtx io.Reader, opts runti
 		ForceRemove: true,
 		Memory:      opts.MemoryBytes,
 		BuildID:     buildID,
+		// The classic builder, named rather than left to the engine's
+		// default. The tenant registry allowlist reads the Dockerfile's FROM
+		// lines; BuildKit would also pull a "# syntax=" frontend image the
+		// allowlist never sees, and the step tracking above parses the classic
+		// builder's output. If an engine drops the classic builder, builds
+		// fail loudly instead of quietly moving to one those checks miss.
+		Version: build.BuilderV1,
 	}
 	// MemorySwap equal to Memory disables swap for the build.
 	//

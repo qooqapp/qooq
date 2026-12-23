@@ -48,6 +48,12 @@ func (w *Watcher) componentFor(ctx context.Context, t *Target) (*client.Componen
 	if w.client == nil {
 		return nil, errNoDaemon
 	}
+	// Stop, start, rollback and logs all find the component here: with an
+	// unreadable deploy_spec the namespace would default, and they would act
+	// on the operator's component of the same name.
+	if err := checkDeploySpecReadable(t); err != nil {
+		return nil, err
+	}
 	return w.findComponent(ctx, w.componentRefFor(t))
 }
 
@@ -155,6 +161,12 @@ func (w *Watcher) rollbackComponentFor(ctx context.Context, t *Target, actor str
 func (w *Watcher) removeComponentFor(ctx context.Context, t *Target) error {
 	if w.client == nil {
 		return errNoDaemon
+	}
+	// Removing by an unknown namespace would remove the same names in
+	// default, data directories included. The row itself can still go:
+	// ?keep_component=1 deletes it without touching any component.
+	if err := checkDeploySpecReadable(t); err != nil {
+		return fmt.Errorf("%w (to delete the target alone, use keep_component=1)", err)
 	}
 	comps, err := w.client.ListComponents(ctx)
 	if err != nil {
@@ -323,6 +335,9 @@ func (w *Watcher) deleteDroppedService(ctx context.Context, t *Target, service s
 	}
 	if w.client == nil {
 		return errNoDaemon
+	}
+	if err := checkDeploySpecReadable(t); err != nil {
+		return err
 	}
 	ns := w.componentRefFor(t).namespace
 	comp, err := w.findComponent(ctx, componentRef{namespace: ns, name: s.Component})

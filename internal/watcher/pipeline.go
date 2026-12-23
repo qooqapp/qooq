@@ -177,6 +177,13 @@ func shortSHA(hash string) string {
 func (w *Watcher) checkAndMaybeBuild(ctx context.Context, t *Target) error {
 	log := w.log.With(zap.String("target", t.Name))
 
+	// Before the remote is asked anything: which limits apply to the clone
+	// depends on the namespace (dialguard.go).
+	if err := checkDeploySpecReadable(t); err != nil {
+		w.recordFailure(t, err)
+		return err
+	}
+
 	var hash string
 	if t.DeployMode == DeployModeUpload {
 		// No remote to ask: the revision is whatever was uploaded last. From
@@ -309,6 +316,9 @@ func (w *Watcher) fetchSource(t *Target) (dir, revision string, cleanup func(), 
 // success it updates t in place and persists it with LastCommit set to the
 // revision that was fetched.
 func (w *Watcher) runPipeline(ctx context.Context, t *Target) error {
+	if err := checkDeploySpecReadable(t); err != nil {
+		return err
+	}
 	dir, headHash, cleanup, err := w.fetchSource(t)
 	if err != nil {
 		return err
