@@ -100,7 +100,7 @@ There is no `build:` section, and none is needed: qooq detects how to build the 
 would without a `qooq.yaml`. Check it, then deploy:
 
 ```bash
-qooq manifest validate      # qooq.yaml: ok … detected: node
+qooq manifest validate      # ✓ qooq.yaml is valid
 qooq deploy .
 curl http://notes.localhost # database configured
 ```

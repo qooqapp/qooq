@@ -509,10 +509,15 @@ token 存在 `~/.qooq/auth.json`（權限 0600）。
 
 - 發出來的 token 會出現在 qooq Cloud 網頁的「API token」頁面，名字是 `CLI on <機器名>`，
   **撤銷在那裡做**。`qooq auth logout` 只是把本機那份刪掉。
+- **權限較小的 token（給 AI agent 或 CI）**：在同一頁按 *Create token*，選角色（viewer、deployer、admin）或個別動作、
+  範圍（整個帳號、某些 namespace 或某些服務）與到期時間。token 只顯示一次；用 `QOOQ_CONTROL_TOKEN`、`--token-file`
+  或 `qooq auth login --with-token` 交給對方。超出角色或範圍的請求會被拒絕並說明原因
+  （`default/web is outside this token's scope`），`qooq auth status` 會列出它能做什麼。
+  `qooq auth login` 登入拿到的 token 能做你能做的所有事，不要把那一個交給 agent。
 - **沒有瀏覽器的機器**（SSH、容器）用
   `qooq auth login --with-token --account <slug>`，從 qooq Cloud 網頁產一個貼進去。
-- **完全不登入**（AI agent、CI）：把 `QOOQ_CONTROL_TOKEN` 設成網頁產的 token、`QOOQ_ACCOUNT` 設成它的帳號 slug
-  （或給 `--account`）。它優先於 `auth.json`，不會寫進磁碟也不會印出來；沒有 `QOOQ_CONTROL_ADDR`／`--addr` 時指向 qooq Cloud。
+- **完全不登入**（AI agent、CI）：把 `QOOQ_CONTROL_TOKEN` 設成網頁產的 token、`QOOQ_ACCOUNT` 可選擇設成它的帳號 slug
+  （或給 `--account`；qooq Cloud 會回報 token 所屬帳號）。它優先於 `auth.json`，不會寫進磁碟也不會印出來；沒有 `QOOQ_CONTROL_ADDR`／`--addr` 時指向 qooq Cloud。
   這時 `qooq auth status` 顯示 `using QOOQ_CONTROL_TOKEN`；`qooq mcp` 的 `qooq_cloud_*` 工具也用它。
 - **只給單一指令或單一 MCP server 用的 token**：`--token-file PATH`（`-` 讀 stdin）從只有你能讀的檔案
   （`chmod 600`；群組／其他人可讀的檔會被拒絕；最多 4 KiB）取 token，不經環境變數，優先於 `QOOQ_CONTROL_TOKEN`
@@ -568,7 +573,7 @@ qooq deploy .             # 服務名稱：qooq.yaml 的 app，沒有就用資�
   `qooq.yaml` 宣告成 `inputs:`，再用 `qooq watch set-input <name> NAME=VALUE` 給值。
 - 內容跟正在跑的一樣時什麼都不做；`--force` 強制重建。
 - 建置輸出：`qooq watch build-log <name>`；app 的輸出：`qooq watch logs <name> [-f]`。
-- 在終端機上顯示簡短的檢查清單；加 `-v`（或 `qooq config set output detailed`、`QOOQ_OUTPUT=detailed`）會列出每個步驟和細節。輸出導向管線時兩種模式都一樣。
+- 在終端機上顯示簡短的檢查清單；加 `-v`（或 `qooq config set output detailed`、`QOOQ_OUTPUT=detailed`）會列出每個步驟和細節。輸出導向管線時兩種模式都一樣。`qooq up`、`qooq status`、`qooq manifest validate`、`qooq init` 也照同一個設定。
 - 已經用 git（`qooq watch add`）部署的同名服務不能拿來上傳，會直接拒絕並說明。
 - 上傳到 qooq Cloud 要加 `--cloud`（見「用 `qooq auth` 登入雲端」）；`--addr` 指定 qooq Cloud 位址，`--account` 選帳號。
 

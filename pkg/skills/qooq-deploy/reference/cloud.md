@@ -80,6 +80,8 @@ to qooq Cloud when the request sounded local. Everything else runs unattended.
 
 A token can also come from a file for one command or one MCP server: `--token-file PATH` (`-` = stdin; mode 600, max 4 KiB; wins over `QOOQ_CONTROL_TOKEN`), or `qooq mcp install --cloud-token-file PATH` which registers the path, never the token. A "readable by other users" error means `chmod 600` the file. A process-substitution path (`<(cmd)`) is refused as not a regular file: pipe into `--token-file -` instead. Never put a token value in an argument or in chat.
 
+When the user wants you (or CI) to deploy without their own login, suggest a scoped token: on the console, API token → Create token, pick a role (usually deployer) and a scope limited to the namespaces or services you work on, then they place it in `QOOQ_CONTROL_TOKEN` or a mode-600 file themselves. A login token from `qooq auth login` can do everything the user can.
+
 Do not run `qooq-env.sh`, start qooqd/watcher, or add a `qooq` git remote on either path:
 nothing runs locally; on the GitHub path the user's `origin` is the only remote involved.
 

@@ -3,6 +3,16 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.6 — 2026-12-23
+
+- `qooq up`, `qooq status`, `qooq manifest validate` and `qooq init` print a short ✓/✗/! checklist on a terminal,
+  like `qooq deploy .`; `-v`, `QOOQ_OUTPUT=detailed` or `qooq config set output detailed` shows the full text.
+  Piped output is unchanged. `qooq up` says when apps are reachable from other devices on the network
+  (`access: lan`) and when a changed setting needs `qooq down && qooq up`; `qooq status` says when qooq runs but
+  Docker does not.
+- Docs: making a scoped API token in the console (role, scope, expiry) and handing it to an agent or CI;
+  `QOOQ_ACCOUNT` is optional with an API token.
+
 ## v0.8.5 — 2026-12-22
 
 - Scoped API tokens for agents and CI. `QOOQ_CONTROL_TOKEN`, or `--token-file PATH` (`-` reads stdin) on the cloud

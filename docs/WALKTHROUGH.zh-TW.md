@@ -98,7 +98,7 @@ services:
 先檢查，再部署：
 
 ```bash
-qooq manifest validate      # qooq.yaml: ok … detected: node
+qooq manifest validate      # ✓ qooq.yaml is valid
 qooq deploy .
 curl http://notes.localhost # database configured
 ```

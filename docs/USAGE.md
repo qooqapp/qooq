@@ -514,10 +514,16 @@ A few things worth knowing:
 
 - An issued token appears on the qooq Cloud website's "API token" page, named `CLI on <machine name>`;
   **revocation is done there**. `qooq auth logout` merely deletes the local copy.
+- **A token that can do less (for an AI agent or CI)**: on the same page, *Create token* picks a role (viewer,
+  deployer, admin) or individual actions, a scope (the whole account, some namespaces, or some services) and an
+  expiry. The token is shown once; hand it over with `QOOQ_CONTROL_TOKEN`, `--token-file` or
+  `qooq auth login --with-token`. A request outside its role or scope is refused with the reason
+  (`default/web is outside this token's scope`), and `qooq auth status` lists what it may do.
+  A token signed in with `qooq auth login` can do everything you can, so do not give that one to an agent.
 - **On a machine without a browser** (SSH, containers) use
   `qooq auth login --with-token --account <slug>` and paste in a token generated from the qooq Cloud website.
 - **Without signing in at all** (AI agents, CI): set `QOOQ_CONTROL_TOKEN` to a token from the website and
-  `QOOQ_ACCOUNT` to its account slug (or pass `--account`). It takes precedence over `auth.json`, is never
+  optionally `QOOQ_ACCOUNT` to its account slug (or pass `--account`; qooq Cloud names the token's account). It takes precedence over `auth.json`, is never
   written to disk or printed, and points commands at qooq Cloud unless `QOOQ_CONTROL_ADDR` / `--addr` says otherwise.
   `qooq auth status` then shows `using QOOQ_CONTROL_TOKEN`; the `qooq mcp` server's `qooq_cloud_*` tools use it too.
 - **A token for one command or one MCP server only**: `--token-file PATH` (`-` reads stdin) takes the token from a
@@ -575,7 +581,7 @@ qooq deploy .             # service name: the app in qooq.yaml, otherwise the fo
   `inputs:` in `qooq.yaml`, then supply them with `qooq watch set-input <name> NAME=VALUE`.
 - If the content is identical to what is running, nothing happens; `--force` forces a rebuild.
 - Build output: `qooq watch build-log <name>`; the app's output: `qooq watch logs <name> [-f]`.
-- On a terminal it shows a short checklist; `-v` (or `qooq config set output detailed`, or `QOOQ_OUTPUT=detailed`) shows every step with its details. Piped output is the same either way.
+- On a terminal it shows a short checklist; `-v` (or `qooq config set output detailed`, or `QOOQ_OUTPUT=detailed`) shows every step with its details. Piped output is the same either way. `qooq up`, `qooq status`, `qooq manifest validate` and `qooq init` follow the same setting.
 - A service of the same name that was already deployed via git (`qooq watch add`) cannot be used for upload; it is rejected outright with an explanation.
 - To upload to qooq Cloud, add `--cloud` (see "Sign in with `qooq auth`"); `--addr` sets the qooq Cloud address, `--account` picks the account.
 
