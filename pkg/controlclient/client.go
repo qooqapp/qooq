@@ -162,6 +162,13 @@ func (c *Client) Token(ctx context.Context) (*TokenInfo, error) {
 	return &out, nil
 }
 
+// RevokeToken revokes the bearer token in use (DELETE /apis/v1/token): a
+// token may revoke itself, and nothing else. An old server answers 404; the
+// caller then has to say the token is still live.
+func (c *Client) RevokeToken(ctx context.Context) error {
+	return c.do(ctx, http.MethodDelete, "/apis/v1/token", true, nil, nil)
+}
+
 // do is the one place a request is built, so a new call cannot forget the
 // bearer, the limit on the response, or the error envelope.
 func (c *Client) do(ctx context.Context, method, path string, auth bool, in, out any) error {

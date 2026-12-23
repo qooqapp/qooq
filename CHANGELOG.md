@@ -3,6 +3,14 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.9 — 2026-12-23
+
+- `pkg/controlclient`: `CLITokenResponse` carries what a browser sign-in's token may do (`token_id`, `name`, `preset`,
+  `actions`, `scopes`, `expires_at`, `effective_actions`; `actions` is nil when the server predates scoped sign-ins),
+  and `RevokeToken` lets a token revoke itself (`DELETE /apis/v1/token`).
+- Deploy skill: a `qooq auth login` token is no longer described as able to do everything. It is deployer by default,
+  and removing a service needs `qooq auth login --preset admin`.
+
 ## v0.8.8 — 2026-12-23
 
 - `${env.NAME}` in a manifest can no longer read qooq's own `QOOQ_*` variables (the API token, the passphrase that

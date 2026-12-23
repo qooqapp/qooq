@@ -84,3 +84,48 @@ func TestTokenInfo(t *testing.T) {
 		t.Fatalf("want 404, got %v", err)
 	}
 }
+
+func TestCLIExchangeTellsAnOldServerFromAnEmptyGrant(t *testing.T) {
+	bodies := map[string]string{
+		"old":   `{"token":"fake-tok","account":"acme","user":"A"}`,
+		"empty": `{"token":"fake-tok","account":"acme","user":"A","token_id":"t1","preset":"custom","actions":[],"scopes":["account"],"expires_at":null}`,
+		"new":   `{"token":"fake-tok","account":"acme","user":"A","token_id":"t1","name":"CLI","preset":"deployer","actions":["project.deploy"],"scopes":["project:prod/*"],"expires_at":"2030-01-02T03:04:05Z","effective_actions":["project.deploy"]}`,
+	}
+	get := func(k string) *CLITokenResponse {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(bodies[k]))
+		}))
+		defer srv.Close()
+		out, err := New(srv.URL).ExchangeCLIToken(context.Background(), "c", "v")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if old := get("old"); old.Actions != nil || old.TokenID != "" {
+		t.Errorf("old server: %+v", old)
+	}
+	if e := get("empty"); e.Actions == nil || len(e.Actions) != 0 || e.ExpiresAt != nil {
+		t.Errorf("empty grant: %+v", e)
+	}
+	n := get("new")
+	if n.TokenID != "t1" || n.Preset != "deployer" || len(n.Scopes) != 1 || n.ExpiresAt == nil || len(n.EffectiveActions) != 1 {
+		t.Errorf("new server: %+v", n)
+	}
+}
+
+func TestRevokeTokenRevokesTheBearer(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path + " " + r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	if err := New(srv.URL, WithToken("fake-tok")).RevokeToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got != "DELETE /apis/v1/token Bearer fake-tok" {
+		t.Fatalf("request: %q", got)
+	}
+}

@@ -43,10 +43,24 @@ type CLITokenRequest struct {
 }
 
 // CLITokenResponse is the credential, shown once and never again.
+//
+// The fields after User describe what the token may do, with the same shape
+// and meaning as TokenInfo. A server from before scoped sign-ins leaves them
+// all out: Actions is then nil, which is how a caller tells that server
+// (an empty grant decodes to a non-nil empty slice). Such a server issues a
+// full-permission token that never expires, whatever was asked for.
 type CLITokenResponse struct {
 	Token   string `json:"token"`
 	Account string `json:"account"`
 	User    string `json:"user"`
+
+	TokenID          string     `json:"token_id,omitempty"`
+	Name             string     `json:"name,omitempty"`
+	Preset           string     `json:"preset,omitempty"`
+	Actions          []string   `json:"actions"`
+	Scopes           []string   `json:"scopes,omitempty"`
+	ExpiresAt        *time.Time `json:"expires_at"`
+	EffectiveActions []string   `json:"effective_actions,omitempty"`
 }
 
 // TokenInfo is what GET /apis/v1/token returns: what the bearer token in use
