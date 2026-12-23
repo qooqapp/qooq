@@ -44,6 +44,10 @@ const (
 // the host answers at once).
 const defaultRestartTimeout = 5 * time.Minute
 
+// defaultRestartRetry is how long a recreation waits to try again after the
+// container engine did not answer the removal of the old container.
+const defaultRestartRetry = 30 * time.Second
+
 // defaultRestartInspectTimeout bounds the Inspect EvaluateRestart makes to
 // confirm the container is really down. It runs under the per-id lock with a
 // daemon-lifetime ctx: an engine that never answers (a sleeping docker VM)
@@ -151,6 +155,12 @@ func (s *Service) EvaluateRestart(ctx context.Context, id, containerID, reason s
 		return
 	}
 	if comp.Status.DesiredState != DesiredRunning {
+		lock.Unlock()
+		return
+	}
+	if s.retryPending(id, comp.Status.ContainerID) {
+		// A recreation of this container is already waiting for the engine
+		// to answer; its own removal's "die" is not a new crash.
 		lock.Unlock()
 		return
 	}
@@ -281,9 +291,23 @@ func (s *Service) recoverRestartPanic(ctx context.Context, id, reason string, fn
 // manual Start/Upsert/Rollback cleared the scheduled backoff, the restart is
 // stale and is dropped.
 func (s *Service) performRestart(ctx context.Context, id, containerID, reason string) {
+	s.performRestartRetry(ctx, id, containerID, reason, 0)
+}
+
+// performRestartRetry is performRestart run by a retry's timer (token != 0)
+// or by a fresh schedule (token == 0). A component has at most one retry
+// chain: the run holding the pending retry's token takes it over, and any
+// other run — a stale chain for a container replaced since, or a fresh
+// schedule that slipped in before the retry was marked — leaves it alone.
+func (s *Service) performRestartRetry(ctx context.Context, id, containerID, reason string, token uint64) {
 	lock := s.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
+	daemonCtx := ctx
+	attempt, ok := s.takeRetry(id, containerID, token)
+	if !ok {
+		return
+	}
 
 	// ctx lives as long as the daemon, so without a bound a runtime call that
 	// never answers holds this component's lock for as long as it hangs —
@@ -320,6 +344,31 @@ func (s *Service) performRestart(ctx context.Context, id, containerID, reason st
 		}
 		// force=true also stops a still-Running container (the health case).
 		if err := s.rt.RemoveContainer(ctx, runtime.ContainerID(comp.Status.ContainerID), true); err != nil {
+			if engineDidNotAnswer(err) && daemonCtx.Err() == nil {
+				// The engine is not there (a laptop asleep with the docker
+				// VM inside it). Creating now would fail the same way, and
+				// the removal may still be carried out once the VM is back:
+				// its "die" (exit 137, our own SIGKILL) must not read as a
+				// crash and schedule a second restart. The pending retry
+				// (s.retrying) is what makes EvaluateRestart leave it alone.
+				wait := retryDelay(s.restartRetry, attempt)
+				s.log.Warn("restart manager: container engine did not answer; trying again later",
+					"id", id, "retry_in", wait, "err", err)
+				if attempt == 0 {
+					comp.Status.LastError = "container engine not answering; restart waiting for it"
+					comp.UpdatedAt = time.Now()
+					if serr := s.store.SaveComponent(comp); serr != nil {
+						s.log.Error("restart manager: persist waiting state", "id", id, "err", serr)
+					}
+				}
+				tok := s.markRetry(id, comp.Status.ContainerID, attempt+1)
+				time.AfterFunc(wait, func() {
+					s.recoverRestartPanic(daemonCtx, id, reason, func() {
+						s.performRestartRetry(daemonCtx, id, containerID, reason, tok)
+					})
+				})
+				return
+			}
 			s.log.Warn("restart manager: remove old container", "id", id, "err", err)
 		}
 	}
@@ -346,4 +395,78 @@ func (s *Service) performRestart(ctx context.Context, id, containerID, reason st
 	s.log.Info("restart manager: container recreated",
 		"id", id, "name", comp.Spec.Name, "restart_count", comp.Status.RestartCount,
 		"container", comp.Status.ContainerID)
+}
+
+// engineDidNotAnswer reports whether err says the container engine was not
+// there to ask — its socket refused or missing, or the call timed out — as
+// opposed to an answer such as "no such container".
+func engineDidNotAnswer(err error) bool {
+	return errors.Is(err, runtime.ErrEngineUnreachable) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// retryState is a recreation waiting for the engine: the container it is to
+// remove, how many times it has tried, and the token its timer carries.
+type retryState struct {
+	containerID string
+	attempts    int
+	token       uint64
+}
+
+func (s *Service) retryPending(id, containerID string) bool {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	r, ok := s.retrying[id]
+	return ok && containerID != "" && r.containerID == containerID
+}
+
+func (s *Service) markRetry(id, containerID string, attempts int) uint64 {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	s.retryToken++
+	s.retrying[id] = retryState{containerID: containerID, attempts: attempts, token: s.retryToken}
+	return s.retryToken
+}
+
+// takeRetry decides whether a run with token, scheduled for containerID, may
+// go ahead. With no retry pending, only a fresh schedule (token 0) may: a
+// retry whose entry is gone was cancelled (a manual Start). With one pending
+// for this same container, only its own timer may, and it takes the entry
+// over. A pending retry for another container is left over from one replaced
+// since: a fresh schedule for the current container clears it and runs.
+func (s *Service) takeRetry(id, containerID string, token uint64) (attempts int, ok bool) {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	r, pending := s.retrying[id]
+	if !pending {
+		return 0, token == 0
+	}
+	if token == 0 && r.containerID != containerID {
+		delete(s.retrying, id)
+		return 0, true
+	}
+	if r.token != token {
+		return 0, false
+	}
+	delete(s.retrying, id)
+	return r.attempts, true
+}
+
+// clearRetry cancels a pending retry: a manual Start has dealt with it.
+func (s *Service) clearRetry(id string) {
+	s.retryMu.Lock()
+	delete(s.retrying, id)
+	s.retryMu.Unlock()
+}
+
+// retryDelay doubles base for each attempt already made, up to five minutes:
+// an engine that stays away is asked less and less often.
+func retryDelay(base time.Duration, attempts int) time.Duration {
+	d := base
+	for i := 0; i < attempts && d < 5*time.Minute; i++ {
+		d *= 2
+	}
+	if d > 5*time.Minute {
+		d = 5 * time.Minute
+	}
+	return d
 }

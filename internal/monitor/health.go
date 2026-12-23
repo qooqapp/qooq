@@ -104,12 +104,21 @@ func (m *Monitor) runHealthCheck(ctx context.Context, containerID runtime.Contai
 	for {
 		// Round(0) drops the monotonic reading: on macOS it stops while the
 		// machine sleeps, and the gap that matters here is the wall-clock one.
-		if gap, dropped := tracker.resume(time.Now().Round(0)); dropped > 0 {
-			m.log.Info("health probe resumed after a long gap (host asleep?); earlier failures no longer count",
+		if gap, dropped, woke := tracker.resume(time.Now().Round(0)); woke && dropped > 0 {
+			m.log.Info("health probe resumed after a long gap (host asleep?); failures do not count until the host has been awake a while",
 				"component", componentID, "container", containerID,
-				"gap", gap.Round(time.Second), "failures_dropped", dropped)
+				"gap", gap.Round(time.Second), "failures_dropped", dropped, "grace", wakeGrace)
 		}
-		switch tracker.record(prober.probe(ctx)) {
+		ok := prober.probe(ctx)
+		// The gap to the next probe is measured from here, the end of this
+		// one: a probe that takes longer than the oversleep limit would
+		// otherwise read as a sleep every time and never be counted.
+		tracker.probed(time.Now().Round(0))
+		switch tracker.record(ok) {
+		case outcomeWakeGrace:
+			m.log.Info("health probe failed just after the host woke; not counted",
+				"component", componentID, "container", containerID)
+
 		case outcomeFailure:
 			m.log.Warn("health probe failed",
 				"component", componentID, "container", containerID,
@@ -168,6 +177,17 @@ func overslept(last, now time.Time, interval time.Duration) bool {
 	return now.Sub(last) > limit
 }
 
+// wakeGrace is how long after a gap (see overslept) failed probes do not count.
+//
+// Starting the count over at the gap was not enough. A docker VM on a laptop
+// takes a while to answer again after the host wakes — longer than three
+// intervals of a 10s probe, and a maintenance wake can put the host back to
+// sleep before it does — so a component with a health check was restarted
+// after a night's sleep, and the restart's own removal, held up until the VM
+// came back, then killed the container (exit 137) and read as a crash. A
+// genuinely broken app still reaches the threshold, a minute later.
+const wakeGrace = 60 * time.Second
+
 // healthTracker decides what a checker should do about each probe result.
 //
 // The rule it exists for: a probe that has never once succeeded is not evidence
@@ -194,20 +214,27 @@ type healthTracker struct {
 	// than scheduled starts the failure count over.
 	interval  time.Duration
 	lastProbe time.Time
+	// graceUntil: failures before it are not counted (see wakeGrace).
+	graceUntil time.Time
 }
 
 // resume is called just before each probe with the wall-clock time. After a
 // gap well beyond the interval (see overslept) it forgets the failures counted
-// so far, and returns the gap and how many it dropped.
-func (t *healthTracker) resume(now time.Time) (gap time.Duration, dropped int) {
+// so far and starts a grace period (wakeGrace) in which failures do not count.
+// It reports the gap, how many failures it dropped, and whether there was one.
+func (t *healthTracker) resume(now time.Time) (gap time.Duration, dropped int, woke bool) {
 	last := t.lastProbe
 	t.lastProbe = now
-	if !overslept(last, now, t.interval) || t.failures == 0 {
-		return 0, 0
+	if !overslept(last, now, t.interval) {
+		return 0, 0, false
 	}
+	t.graceUntil = now.Add(wakeGrace)
 	dropped, t.failures = t.failures, 0
-	return now.Sub(last), dropped
+	return now.Sub(last), dropped, true
 }
+
+// probed records when a probe finished; the next resume measures from it.
+func (t *healthTracker) probed(now time.Time) { t.lastProbe = now }
 
 type healthOutcome int
 
@@ -222,6 +249,9 @@ const (
 	// outcomeFirstPass is the first success of a checker that has never
 	// warned — the ordinary case of a container that just finished starting.
 	outcomeFirstPass
+	// outcomeWakeGrace is a failure inside the grace period after a gap; it
+	// is not counted.
+	outcomeWakeGrace
 )
 
 func (t *healthTracker) record(ok bool) healthOutcome {
@@ -240,6 +270,9 @@ func (t *healthTracker) record(ok bool) healthOutcome {
 		return outcomeOK
 	}
 
+	if t.lastProbe.Before(t.graceUntil) {
+		return outcomeWakeGrace
+	}
 	t.failures++
 	if t.failures < t.threshold {
 		return outcomeFailure

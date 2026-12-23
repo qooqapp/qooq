@@ -37,6 +37,11 @@ var ErrPortConflict = errors.New("host port already in use")
 // not in the request, and a masked 500 would hide which directory it is.
 var ErrMountSourceMissing = errors.New("the container engine cannot see a mounted host path")
 
+// ErrEngineUnreachable is a call that never got an answer from the container
+// engine: its socket refused or was missing (a docker VM asleep or stopped).
+// It says nothing about the container asked about.
+var ErrEngineUnreachable = errors.New("container engine unreachable")
+
 // BuildFailedError is a build that failed because of what it was given — the
 // Dockerfile is missing or invalid, or one of its steps exited non-zero — as
 // opposed to the server failing to run it. Its message is the builder's own,

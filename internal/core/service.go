@@ -53,6 +53,19 @@ type Service struct {
 	// restartInspectTimeout bounds EvaluateRestart's Inspect, made under the
 	// per-id lock. A field for the same reason as restartTimeout.
 	restartInspectTimeout time.Duration
+	// restartRetry is how long a recreation waits before trying again when
+	// the container engine did not answer (see performRestart). A field for
+	// the same reason as restartTimeout.
+	restartRetry time.Duration
+	// retrying names, per component, the container a recreation is waiting
+	// to remove because the engine did not answer (see performRestart).
+	// While it is set, EvaluateRestart leaves that container to the retry.
+	// In memory and not BackoffUntil, because the retry's timer does not
+	// run while the host sleeps but the wall clock does: a stored deadline
+	// would have passed by the time the removal's own "die" arrives.
+	retryMu    sync.Mutex
+	retrying   map[string]retryState
+	retryToken uint64
 
 	rt          runtime.Runtime
 	store       Store
@@ -111,6 +124,8 @@ func NewService(rt runtime.Runtime, store Store, runtimeName, instance string, l
 		autoPortLow:           DefaultAutoPortLow,
 		autoPortHigh:          DefaultAutoPortHigh,
 		restartTimeout:        defaultRestartTimeout,
+		restartRetry:          defaultRestartRetry,
+		retrying:              map[string]retryState{},
 		restartInspectTimeout: defaultRestartInspectTimeout,
 		log:                   log,
 		locks:                 make(map[string]*sync.Mutex),
@@ -834,6 +849,7 @@ func (s *Service) replaceComponentLocked(ctx context.Context, comp *Component, s
 	// Start.
 	comp.Status.RestartCount = 0
 	comp.Status.BackoffUntil = time.Time{}
+	s.clearRetry(comp.ID)
 	comp.Status.RestartExhausted = false
 	comp.UpdatedAt = time.Now()
 	if err := s.store.SaveComponent(comp); err != nil {
@@ -1058,6 +1074,7 @@ func (s *Service) Start(ctx context.Context, id string) (*Component, error) {
 	// clear the crash-loop terminal state, giving it a fresh run of attempts.
 	comp.Status.RestartCount = 0
 	comp.Status.BackoffUntil = time.Time{}
+	s.clearRetry(id)
 	comp.Status.RestartExhausted = false
 	// Ready means the probe passed for this run of the process; a restarted
 	// database is not ready again until its probe says so.
@@ -1141,6 +1158,7 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 	s.mu.Unlock()
 	s.statsMu.Lock()
 	delete(s.latestStats, id)
+	s.clearRetry(id)
 	s.statsMu.Unlock()
 	return nil
 }

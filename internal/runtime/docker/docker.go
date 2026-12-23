@@ -454,6 +454,11 @@ func (a *Adapter) StopContainer(ctx context.Context, id runtime.ContainerID, tim
 
 func (a *Adapter) RemoveContainer(ctx context.Context, id runtime.ContainerID, force bool) error {
 	if err := a.cli.ContainerRemove(ctx, string(id), container.RemoveOptions{Force: force}); err != nil {
+		if client.IsErrConnectionFailed(err) {
+			// The client builds a fresh error here that wraps nothing, so
+			// this is the only point where "no answer" can be told apart.
+			return fmt.Errorf("remove %s: %w: %w", id, runtime.ErrEngineUnreachable, err)
+		}
 		return fmt.Errorf("remove %s: %w", id, err)
 	}
 	return nil
