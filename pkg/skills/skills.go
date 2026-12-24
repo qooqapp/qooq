@@ -221,5 +221,50 @@ func Install(skill Skill, destDir string, force bool) ([]string, error) {
 	}
 
 	sort.Strings(written)
+	if err := pruneRetired(root, written); err != nil {
+		return nil, err
+	}
 	return written, nil
+}
+
+// installedList names the file, inside an installed skill, that lists what
+// the install wrote. The next install removes what it listed and no longer
+// ships: a file dropped from the skill would otherwise stay behind for good,
+// and an agent reading the directory still finds it. Only listed files are
+// removed, so anything the user put there is left alone.
+const installedList = ".qooq-installed"
+
+func pruneRetired(root string, written []string) error {
+	now := make(map[string]bool, len(written))
+	for _, w := range written {
+		rel, err := filepath.Rel(root, w)
+		if err != nil {
+			return err
+		}
+		now[filepath.ToSlash(rel)] = true
+	}
+	listPath := filepath.Join(root, installedList)
+	if old, err := os.ReadFile(listPath); err == nil {
+		for _, rel := range strings.Split(string(old), "\n") {
+			// filepath.IsLocal: the list is a file on disk, and a line
+			// naming something outside the skill is never removed.
+			if rel == "" || now[rel] || !filepath.IsLocal(filepath.FromSlash(rel)) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(root, filepath.FromSlash(rel))); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove retired %s: %w", rel, err)
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", listPath, err)
+	}
+	names := make([]string, 0, len(now))
+	for rel := range now {
+		names = append(names, rel)
+	}
+	sort.Strings(names)
+	if err := os.WriteFile(listPath, []byte(strings.Join(names, "\n")+"\n"), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", listPath, err)
+	}
+	return nil
 }

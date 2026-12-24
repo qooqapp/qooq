@@ -3,6 +3,11 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## Unreleased
+
+- `qooq skill install --force` removes files an earlier install wrote that the skill no longer ships. It keeps a list
+  of what it wrote (`.qooq-installed`); files you added to the skill directory are never touched.
+
 ## v0.8.11 — 2026-12-24
 
 - A laptop that falls asleep while a health probe is running no longer gets its apps restarted on waking. The gap was
