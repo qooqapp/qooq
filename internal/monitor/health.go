@@ -100,7 +100,11 @@ func (m *Monitor) runHealthCheck(ctx context.Context, containerID runtime.Contai
 	ticker := time.NewTicker(time.Duration(hc.IntervalSeconds) * time.Second)
 	defer ticker.Stop()
 
-	tracker := &healthTracker{threshold: hc.FailureThreshold, interval: time.Duration(hc.IntervalSeconds) * time.Second}
+	tracker := &healthTracker{
+		threshold: hc.FailureThreshold,
+		interval:  time.Duration(hc.IntervalSeconds) * time.Second,
+		timeout:   time.Duration(hc.TimeoutSeconds) * time.Second,
+	}
 	for {
 		// Round(0) drops the monotonic reading: on macOS it stops while the
 		// machine sleeps, and the gap that matters here is the wall-clock one.
@@ -113,7 +117,11 @@ func (m *Monitor) runHealthCheck(ctx context.Context, containerID runtime.Contai
 		// The gap to the next probe is measured from here, the end of this
 		// one: a probe that takes longer than the oversleep limit would
 		// otherwise read as a sleep every time and never be counted.
-		tracker.probed(time.Now().Round(0))
+		if gap, dropped, woke := tracker.probed(time.Now().Round(0)); woke {
+			m.log.Info("health probe spanned a long gap (host asleep?); failures do not count until the host has been awake a while",
+				"component", componentID, "container", containerID,
+				"gap", gap.Round(time.Second), "failures_dropped", dropped, "grace", wakeGrace)
+		}
 		switch tracker.record(ok) {
 		case outcomeWakeGrace:
 			m.log.Info("health probe failed just after the host woke; not counted",
@@ -214,6 +222,9 @@ type healthTracker struct {
 	// than scheduled starts the failure count over.
 	interval  time.Duration
 	lastProbe time.Time
+	// timeout bounds one probe; a probe that ends far later than that
+	// spanned a sleep (see probed).
+	timeout time.Duration
 	// graceUntil: failures before it are not counted (see wakeGrace).
 	graceUntil time.Time
 }
@@ -233,8 +244,29 @@ func (t *healthTracker) resume(now time.Time) (gap time.Duration, dropped int, w
 	return now.Sub(last), dropped, true
 }
 
-// probed records when a probe finished; the next resume measures from it.
-func (t *healthTracker) probed(now time.Time) { t.lastProbe = now }
+// probed is called when a probe finishes, with the wall-clock time; the next
+// resume measures from it.
+//
+// The host can also fall asleep during a probe: it starts just before the lid
+// closes and ends on waking, so the gap is inside the probe and resume never
+// sees it. A probe is bounded by its timeout on the monotonic clock, which on
+// macOS stops while the machine sleeps, so one that ends well past its timeout
+// by the wall clock spanned a sleep: its failure, and the ones after it, are
+// treated as those just after waking.
+func (t *healthTracker) probed(now time.Time) (gap time.Duration, dropped int, woke bool) {
+	started := t.lastProbe
+	t.lastProbe = now
+	if started.IsZero() || now.Sub(started) <= t.timeout+probeSleepSlack {
+		return 0, 0, false
+	}
+	t.graceUntil = now.Add(wakeGrace)
+	dropped, t.failures = t.failures, 0
+	return now.Sub(started), dropped, true
+}
+
+// probeSleepSlack is how far past its timeout a probe may end before it is
+// taken to have spanned a sleep.
+const probeSleepSlack = 30 * time.Second
 
 type healthOutcome int
 

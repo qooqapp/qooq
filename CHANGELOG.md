@@ -3,6 +3,12 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
+## v0.8.11 — 2026-12-24
+
+- A laptop that falls asleep while a health probe is running no longer gets its apps restarted on waking. The gap was
+  inside the probe, so it was not seen; a probe that ends well past its timeout (30s or more) is now taken as a sleep,
+  with the same 60s grace as a gap between probes.
+
 ## v0.8.10 — 2026-12-24
 
 - Health checks no longer restart a working app after a laptop wakes. For 60s after a gap between probes (the host

@@ -91,7 +91,7 @@ func TestOnTimeProbesStillCountConsecutively(t *testing.T) {
 // the end of one probe to the start of the next. Measured from the start, every
 // probe read as a wake and a broken app was never restarted.
 func TestASlowProbeIsNotASleep(t *testing.T) {
-	tr := &healthTracker{threshold: 3, interval: 10 * time.Second}
+	tr := &healthTracker{threshold: 3, interval: 10 * time.Second, timeout: 45 * time.Second}
 	at := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
 	step := func(ok bool) healthOutcome {
 		tr.resume(at)
@@ -108,5 +108,46 @@ func TestASlowProbeIsNotASleep(t *testing.T) {
 	}
 	if got != outcomeRestart {
 		t.Fatalf("three slow failures: %v, want restart", got)
+	}
+}
+
+// The incident after v0.8.10: the lid closed while a probe was running, and the
+// probe ended on a maintenance wake 38 minutes later. The gap was inside the
+// probe, so resume saw none, and three failures in that wake restarted every
+// component with a health check.
+func TestASleepDuringAProbeIsASleep(t *testing.T) {
+	tr := &healthTracker{threshold: 3, interval: 10 * time.Second, timeout: 5 * time.Second}
+	at := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	tr.resume(at)
+	tr.probed(at.Add(time.Second))
+	tr.record(true) // first pass: restarts armed
+
+	at = at.Add(10 * time.Second)
+	tr.resume(at) // the probe starts; the host sleeps during it
+	at = at.Add(38 * time.Minute)
+	if _, _, woke := tr.probed(at); !woke {
+		t.Fatal("a probe that spanned 38 minutes was not taken as a sleep")
+	}
+	if got := tr.record(false); got != outcomeWakeGrace {
+		t.Fatalf("the failure that spanned the sleep: %v, want it not counted", got)
+	}
+	// The maintenance wake's next probes fail too: still not counted.
+	for i := 1; i*10 < int(wakeGrace/time.Second); i++ {
+		next := at.Add(time.Duration(i) * 10 * time.Second)
+		tr.resume(next)
+		tr.probed(next.Add(time.Second))
+		if got := tr.record(false); got != outcomeWakeGrace {
+			t.Fatalf("failure %ds after waking: %v, want it not counted", i*10, got)
+		}
+	}
+}
+
+// A probe that ends inside its timeout plus the slack is an ordinary probe.
+func TestAProbeWithinItsTimeoutIsNoSleep(t *testing.T) {
+	tr := &healthTracker{threshold: 3, interval: 10 * time.Second, timeout: 5 * time.Second}
+	at := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	tr.resume(at)
+	if _, _, woke := tr.probed(at.Add(5*time.Second + probeSleepSlack)); woke {
+		t.Fatal("a probe within its timeout and slack was taken as a sleep")
 	}
 }
