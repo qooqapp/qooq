@@ -3,7 +3,7 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
-## Unreleased
+## v0.8.12 — 2026-12-26
 
 - `qooq skill install --force` removes files an earlier install wrote that the skill no longer ships. It keeps a list
   of what it wrote (`.qooq-installed`); files you added to the skill directory are never touched.
