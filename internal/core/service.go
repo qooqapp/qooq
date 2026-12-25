@@ -667,6 +667,11 @@ type CreateOptions struct {
 	// Stopped creates the container without starting it, with
 	// DesiredState=Stopped. A later Start runs it.
 	Stopped bool
+	// AdvertiseHost seeds Status.AdvertiseHost: the address the source
+	// daemon advertised when the env was resolved. Recorded instead of this
+	// daemon's own, so a component whose env still names the old machine is
+	// reported stale (staleAddress) rather than passing for current.
+	AdvertiseHost string
 }
 
 func (o CreateOptions) zero() bool { return o == CreateOptions{} }
@@ -679,7 +684,7 @@ func (o CreateOptions) zero() bool { return o == CreateOptions{} }
 // honouring them there would rewrite a live component's history, and ignoring
 // them would tell a caller that asked for a stopped component that it got one
 // while a container was started. Nothing is touched when this is returned.
-var ErrCreateOnlyOption = errors.New("previous_image and desired_state apply only when the component is created; a component with this name already exists")
+var ErrCreateOnlyOption = errors.New("previous_image, desired_state and advertise_host apply only when the component is created; a component with this name already exists")
 
 // DeployWith is Deploy with CreateOptions. Deploy only ever creates, so the
 // options always apply (a name already in use is ErrNameConflict as usual).
@@ -761,7 +766,7 @@ func (s *Service) createComponent(ctx context.Context, spec ComponentSpec, opts 
 		ID:   id,
 		Spec: spec,
 		Status: ComponentStatus{Phase: runtime.PhasePending, DesiredState: desired,
-			PreviousImage: opts.PreviousImage},
+			PreviousImage: opts.PreviousImage, AdvertiseHost: opts.AdvertiseHost},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -778,6 +783,16 @@ func (s *Service) createComponent(ctx context.Context, spec ComponentSpec, opts 
 	}
 	if err := s.createAndStart(ctx, comp); err != nil {
 		return nil, err
+	}
+	// createAndStart stamps this daemon's address; a seeded one says what
+	// the env was actually resolved against (same reasoning as the restart
+	// manager keeping deployedWith).
+	if opts.AdvertiseHost != "" && comp.Status.AdvertiseHost != opts.AdvertiseHost {
+		comp.Status.AdvertiseHost = opts.AdvertiseHost
+		comp.UpdatedAt = time.Now()
+		if err := s.store.SaveComponent(comp); err != nil {
+			return nil, err
+		}
 	}
 	s.log.Info("deployed component", "id", id, "name", spec.Name, "container", comp.Status.ContainerID)
 	return comp, nil

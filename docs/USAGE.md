@@ -1225,15 +1225,19 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # re
 
 - Export refuses an account with no targets or with a stack-owned target, and fails (naming target and field) on a
   value that will not decrypt. Components in the account's namespaces that no target owns are listed and skipped.
-- Import is all or nothing: it refuses when any target name or namespace secret already exists. Imported targets
+- Import is all or nothing: it refuses when any target name or namespace secret already exists, when two targets
+  deploy the same component, or when a component is not in its target's namespace. Imported targets
   are `deploy_paused` and keep their `quota_hold` (or get `migrating`), so nothing deploys by itself; `last_commit`,
   history and the last build log are kept. Without a secret key on the destination, import refuses unless
-  `--allow-plaintext`. It builds nothing and does not contact qooqd.
+  `--allow-plaintext`. A target exported mid-build arrives as `failed` (that build finishes nowhere). It builds
+  nothing and does not contact qooqd.
 - `restore-imported` recreates services first (waiting for each to be ready when `start` is true), then the app,
   with the images and previous images the source had (so rollback works). `start: false` creates them stopped. It
   can be called again: `already_restored` once done; after a partial failure it creates only what is missing. A
   component of that name it did not create is a 409. `restore_pending` on the target says whether it is still due.
-- Addresses baked into env at deploy time still name the source node; `qooq watch redeploy --stale-addr` fixes them.
+  After `start: false`, `qooq watch start` starts the stopped services (each until ready) before the app.
+- Addresses baked into env at deploy time still name the source node. Restored components record the source's
+  advertise address, so `component ls` shows `Running (stale addr)` and `qooq watch redeploy --stale-addr` fixes them.
 
 ## FAQ
 

@@ -773,6 +773,7 @@ func (h *handlers) toResponseAmong(c *core.Component, all []*core.Component) cli
 		RestartPolicy:    c.Spec.RestartPolicy,
 		RestartCount:     c.Status.RestartCount,
 		PreviousImage:    c.Status.PreviousImage,
+		AdvertiseHost:    c.Status.AdvertiseHost,
 		CPULimit:         c.Spec.CPULimit,
 		MemLimitBytes:    c.Spec.MemLimitBytes,
 		Domain:           c.Spec.Domain,
@@ -876,7 +877,7 @@ func specFromRequest(req client.DeployRequest) core.ComponentSpec {
 // desired_state accepts "running"/"stopped" in any case (the response spells
 // them "Running"/"Stopped", and a caller copying one back must not be refused).
 func createOptionsFromRequest(req client.DeployRequest) (core.CreateOptions, error) {
-	opts := core.CreateOptions{PreviousImage: req.PreviousImage}
+	opts := core.CreateOptions{PreviousImage: req.PreviousImage, AdvertiseHost: req.AdvertiseHost}
 	switch strings.ToLower(req.DesiredState) {
 	case "", "running":
 	case "stopped":

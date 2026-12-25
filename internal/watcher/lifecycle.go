@@ -80,6 +80,9 @@ func (w *Watcher) startComponentFor(ctx context.Context, t *Target) error {
 	if comp == nil {
 		return errNoComponent
 	}
+	if err := w.startStoppedServices(ctx, t); err != nil {
+		return err
+	}
 	if _, err := w.client.StartComponent(ctx, comp.ID); err != nil {
 		return fmt.Errorf("start component: %w", err)
 	}
@@ -368,5 +371,38 @@ func (w *Watcher) deleteDroppedService(ctx context.Context, t *Target, service s
 	}
 	w.log.Info("deleted a service no longer in the manifest, with its data",
 		zap.String("target", t.Name), zap.String("service", service), zap.String("component", s.Component))
+	return nil
+}
+
+// startStoppedServices starts the target's services that are stopped, each
+// waited on until ready, before the app starts. Stop never stops them, so
+// ordinarily there is nothing to do; a target restored with start=false
+// (restore.go) has every service stopped, and starting only its app would
+// leave it to fail against a database that is not running. Services the
+// manifest dropped stay stopped: that is what dropping one means.
+func (w *Watcher) startStoppedServices(ctx context.Context, t *Target) error {
+	topo := t.topologyForResponse()
+	if topo == nil {
+		return nil
+	}
+	ns := w.targetNamespace(t)
+	for _, s := range topo.Services {
+		if s.Dropped {
+			continue
+		}
+		c, err := w.findComponent(ctx, componentRef{namespace: ns, name: s.Component})
+		if err != nil {
+			return fmt.Errorf("find service %s: %w", s.Component, err)
+		}
+		if c == nil || c.DesiredState != "Stopped" {
+			continue
+		}
+		if _, err := w.client.StartComponent(ctx, c.ID); err != nil {
+			return fmt.Errorf("start service %s: %w", s.Component, err)
+		}
+		if err := w.waitForComponentReady(ctx, c.ID, s.Component); err != nil {
+			return err
+		}
+	}
 	return nil
 }

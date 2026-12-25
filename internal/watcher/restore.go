@@ -38,8 +38,9 @@ import (
 //
 // A component left from an earlier partial run is not started by a later
 // start=true call even if it is stopped: it is reported as it is. Starting
-// things that were not just created is what `qooq watch start` is for, and
-// keeping this step to "create what is missing" keeps a re-run harmless.
+// things that were not just created is what `qooq watch start` is for (it
+// starts stopped services before the app, see startComponentFor), and keeping
+// this step to "create what is missing" keeps a re-run harmless.
 
 var (
 	errNothingImported = errors.New("this target has no imported components waiting to be restored (it was not brought in by migrate import)")
@@ -88,9 +89,9 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 	if t.QuotaHold != "" {
 		return nil, http.StatusConflict, errQuotaHold{t.QuotaHold}
 	}
-	if t.LastBuildStatus == BuildStatusBuilding {
-		return nil, http.StatusLocked, errDeployInProgress
-	}
+	// No "building" check: the caller holds this target's lock and claim,
+	// which every build holds for its whole run, so no build of it is in
+	// progress — and an imported row never says building (prepareImportedTarget).
 	var rows []ImportedComponent
 	if err := w.db.Where("target_name = ?", t.Name).Order("seq").Order("id").Find(&rows).Error; err != nil {
 		return nil, http.StatusInternalServerError, err
@@ -123,6 +124,7 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 		return nil, http.StatusBadGateway, fmt.Errorf("list components: %w", err)
 	}
 	existing := make([]*client.ComponentResponse, len(rows))
+	adopt := make([]bool, len(rows))
 	var conflicts []string
 	for i, r := range rows {
 		for j := range comps {
@@ -130,9 +132,19 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 			if cc.Phase == "Removed" || cc.Namespace != r.Namespace || cc.Name != r.Name {
 				continue
 			}
-			if r.CreatedComponentID != "" && cc.ID == r.CreatedComponentID && cc.Image == r.Image {
+			switch {
+			case r.CreatedComponentID != "" && cc.ID == r.CreatedComponentID && cc.Image == r.Image:
 				existing[i] = cc
-			} else {
+			case r.CreatedComponentID == "" && r.CreateAttempted &&
+				cc.Image == r.Image && cc.PreviousImage == specs[i].PreviousImage:
+				// The create was sent and its answer lost (or recording it
+				// failed): this is the component that call made. Recognised
+				// only after an attempt was recorded and only when image and
+				// previous image both match the stored spec, so something that
+				// merely shares the name is still a conflict.
+				existing[i] = cc
+				adopt[i] = true
+			default:
 				conflicts = append(conflicts, fmt.Sprintf("%s/%s (id %s, image %s)", cc.Namespace, cc.Name, cc.ID, cc.Image))
 			}
 		}
@@ -145,6 +157,12 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 	for i, r := range rows {
 		out := watcherclient.RestoredComponent{Namespace: r.Namespace, Name: r.Name, Role: r.Role, Image: r.Image}
 		if cur := existing[i]; cur != nil {
+			if adopt[i] {
+				if err := w.db.Model(&ImportedComponent{}).Where("id = ?", r.ID).
+					Update("created_component_id", cur.ID).Error; err != nil {
+					return nil, http.StatusInternalServerError, fmt.Errorf("record created %s/%s: %w", r.Namespace, r.Name, err)
+				}
+			}
 			out.ID, out.Action, out.Phase, out.DesiredState = cur.ID, watcherclient.RestoreActionAlreadyPresent, cur.Phase, cur.DesiredState
 			resp.Components = append(resp.Components, out)
 			continue
@@ -156,6 +174,10 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 		w.log.Info("restoring imported component",
 			zap.String("target", t.Name), zap.String("component", r.Namespace+"/"+r.Name),
 			zap.String("image", r.Image), zap.Bool("start", start))
+		if err := w.db.Model(&ImportedComponent{}).Where("id = ?", r.ID).
+			Update("create_attempted", true).Error; err != nil {
+			return nil, http.StatusInternalServerError, fmt.Errorf("record attempt %s/%s: %w", r.Namespace, r.Name, err)
+		}
 		comp, err := w.client.Deploy(ctx, req)
 		if err != nil {
 			status := http.StatusBadGateway
@@ -217,6 +239,10 @@ func (w *Watcher) restoreRequest(ctx context.Context, c client.ComponentResponse
 		Ingress:       c.Ingress,
 		HealthCheck:   c.HealthCheck,
 		PreviousImage: c.PreviousImage,
+		// The address the env was resolved against on the source node, so a
+		// component whose env still names it is reported stale here and
+		// `qooq watch redeploy --stale-addr` picks it up.
+		AdvertiseHost: c.AdvertiseHost,
 	}
 	// The host port it had, not "auto": anything that was handed this
 	// component's address kept the number, and the auto allocator reuses a

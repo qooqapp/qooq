@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,11 @@ type restoreDaemon struct {
 	failOnce string
 	// neverReady makes this component come up Exited and given up on.
 	neverReady string
-	nextID     int
+	// loseOnce creates this component and then answers 500, once: the
+	// answer to a create that worked got lost.
+	loseOnce string
+	starts   []string
+	nextID   int
 }
 
 func (d *restoreDaemon) start(t *testing.T) *client.Client {
@@ -97,8 +102,25 @@ func (d *restoreDaemon) serve(w http.ResponseWriter, r *http.Request) {
 		if req.Name == d.neverReady {
 			c.Phase, c.RestartExhausted = "Exited", true
 		}
+		c.AdvertiseHost = req.AdvertiseHost
 		d.comps = append(d.comps, c)
+		if d.loseOnce == req.Name {
+			d.loseOnce = ""
+			reply(500, client.ErrorResponse{Error: "internal error"})
+			return
+		}
 		reply(201, c)
+	case strings.HasPrefix(r.URL.Path, "/v1/components/") && strings.HasSuffix(r.URL.Path, "/start") && r.Method == http.MethodPost:
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/components/"), "/start")
+		for i := range d.comps {
+			if d.comps[i].ID == id {
+				d.comps[i].Phase, d.comps[i].DesiredState = "Running", "Running"
+				d.starts = append(d.starts, d.comps[i].Name)
+				reply(200, d.comps[i])
+				return
+			}
+		}
+		reply(404, client.ErrorResponse{Error: "not found"})
 	case strings.HasPrefix(r.URL.Path, "/v1/components/") && r.Method == http.MethodGet:
 		id := strings.TrimPrefix(r.URL.Path, "/v1/components/")
 		for _, c := range d.comps {
@@ -143,7 +165,7 @@ func sourceNode(t *testing.T) (*Migrator, *restoreDaemon) {
 			{ID: "a1", Namespace: acmeNS, Name: "web-db", Image: "postgres:16", Phase: "Running", DesiredState: "Running",
 				GroupID: "gA", Env: map[string]string{"POSTGRES_PASSWORD": "pw-original"}},
 			{ID: "a2", Namespace: acmeNS, Name: "web", Image: "web:v2", PreviousImage: "web:v1", Phase: "Exited",
-				DesiredState: "Stopped", GroupID: "gA", Command: []string{"serve"},
+				DesiredState: "Stopped", GroupID: "gA", Command: []string{"serve"}, AdvertiseHost: "10.0.0.1",
 				Ports: []client.PortSpec{{ContainerPort: 8080, HostPort: 19001}}},
 			{ID: "a3", Namespace: acmeNS, Name: "stray", Image: "stray:1", Phase: "Running"},
 			{ID: "a4", Namespace: "acme-corp--prod", Name: "web", Image: "other:1", Phase: "Running"},
@@ -522,6 +544,12 @@ func restoreNode(t *testing.T) (*Watcher, *restoreDaemon, *watcherclient.Client)
 	if _, err := dst.Import(path, passphrase, ImportOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	return restoreNodeFrom(t, dst)
+}
+
+// restoreNodeFrom serves an already imported destination.
+func restoreNodeFrom(t *testing.T, dst *Migrator) (*Watcher, *restoreDaemon, *watcherclient.Client) {
+	t.Helper()
 	w := dst.w
 	w.log = zap.NewNop()
 	w.instanceID = "node-b/watcher"
@@ -558,6 +586,9 @@ func TestRestoreImportedServicesFirstWithPreviousImage(t *testing.T) {
 		t.Fatalf("deploy order = %+v, want service then app", d.deploys)
 	}
 	app := d.deploys[1]
+	if app.AdvertiseHost != "10.0.0.1" {
+		t.Fatalf("app advertise_host = %q, want the source's 10.0.0.1", app.AdvertiseHost)
+	}
 	if app.Image != "web:v2" || app.PreviousImage != "web:v1" || app.DesiredState != "" ||
 		len(app.Command) != 1 || app.Ports[0].HostPort != 19001 {
 		t.Fatalf("app request = %+v", app)
@@ -684,14 +715,6 @@ func TestRestoreImportedConflicts(t *testing.T) {
 			t.Fatalf("err = %v deploys=%d, want 409 and nothing", err, len(d.deploys))
 		}
 	})
-	t.Run("building", func(t *testing.T) {
-		w, _, wc := restoreNode(t)
-		w.db.Model(&Target{}).Where("name = ?", "acme-web").Update("last_build_status", BuildStatusBuilding)
-		_, err := wc.RestoreImported(context.Background(), "acme-web", true)
-		if watcherclient.StatusCode(err) != http.StatusLocked {
-			t.Fatalf("err = %v, want 423", err)
-		}
-	})
 	t.Run("never imported", func(t *testing.T) {
 		w, _, wc := restoreNode(t)
 		w.db.Create(&Target{Name: "plain", ComponentName: "plain", DeploySpec: `{"namespace":"globex--prod"}`})
@@ -739,5 +762,171 @@ func TestRestoreImportedWaitsForServices(t *testing.T) {
 	}
 	if countRows(t, w.db, &ImportedComponent{}) != 2 {
 		t.Fatal("pending specs dropped")
+	}
+}
+
+// A target exported while it was building must not stay "building" on the
+// destination, where nothing will ever finish that build; and restore works.
+func TestMigrateImportResetsBuilding(t *testing.T) {
+	src, _ := sourceNode(t)
+	src.w.db.Model(&Target{}).Where("name = ?", "acme-web").Update("last_build_status", BuildStatusBuilding)
+	path, _ := exportTo(t, src)
+	dst := destNode(t, keyB)
+	if _, err := dst.Import(path, passphrase, ImportOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := getTargetByName(dst.w.db, "acme-web")
+	if got.LastBuildStatus != BuildStatusFailed || !strings.Contains(got.LastBuildError, "in progress") {
+		t.Fatalf("status = %q error = %q", got.LastBuildStatus, got.LastBuildError)
+	}
+	_, _, wc := restoreNodeFrom(t, dst)
+	if _, err := wc.RestoreImported(context.Background(), "acme-web", true); err != nil {
+		t.Fatalf("restore after a mid-build export: %v", err)
+	}
+}
+
+// The answer to a create that worked is lost: the retry recognises that
+// component (attempt recorded, image and previous image match) instead of
+// answering 409 forever, and creates nothing twice.
+func TestRestoreImportedLostCreateAnswer(t *testing.T) {
+	w, d, wc := restoreNode(t)
+	d.loseOnce = "web"
+	if _, err := wc.RestoreImported(context.Background(), "acme-web", true); err == nil {
+		t.Fatal("want the lost answer as an error")
+	}
+	resp, err := wc.RestoreImported(context.Background(), "acme-web", true)
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if len(d.comps) != 2 {
+		t.Fatalf("components = %d, want 2 (nothing created twice)", len(d.comps))
+	}
+	if c := resp.Components[1]; c.Name != "web" || c.Action != watcherclient.RestoreActionAlreadyPresent {
+		t.Fatalf("app = %+v, want already_present", c)
+	}
+	if resp.Status != watcherclient.RestoreStatusRestored || countRows(t, w.db, &ImportedComponent{}) != 0 {
+		t.Fatal("retry did not finish the restore")
+	}
+}
+
+// Without a recorded attempt, a same-named component with the same images is
+// still somebody else's.
+func TestRestoreImportedNoAdoptionWithoutAttempt(t *testing.T) {
+	_, d, wc := restoreNode(t)
+	d.comps = []client.ComponentResponse{{ID: "x1", Namespace: acmeNS, Name: "web", Image: "web:v2", PreviousImage: "web:v1", Phase: "Running"}}
+	if _, err := wc.RestoreImported(context.Background(), "acme-web", true); watcherclient.StatusCode(err) != http.StatusConflict {
+		t.Fatalf("err = %v, want 409", err)
+	}
+	if len(d.deploys) != 0 {
+		t.Fatal("created something")
+	}
+}
+
+func TestMigrateImportRefusesComponentOutsideTargetNamespace(t *testing.T) {
+	for _, ns := range []string{"default", "globex--prod", "acme--staging"} {
+		t.Run(ns, func(t *testing.T) {
+			src, _ := sourceNode(t)
+			b, _, err := src.buildBundle(context.Background(), "acme")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.Components[0].Component.Namespace = ns
+			dst := destNode(t, keyB)
+			if _, err := dst.importBundle(b, ImportOptions{}); err == nil || !strings.Contains(err.Error(), "namespace") {
+				t.Fatalf("err = %v, want a namespace refusal", err)
+			}
+			if countRows(t, dst.w.db, &Target{}) != 0 {
+				t.Fatal("wrote")
+			}
+		})
+	}
+}
+
+func TestMigrateImportRefusesTwoTargetsOnOneComponent(t *testing.T) {
+	src, _ := sourceNode(t)
+	b, _, err := src.buildBundle(context.Background(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	twin := bundleTarget{Columns: map[string]json.RawMessage{}, EncryptedInputs: b.Targets[0].EncryptedInputs}
+	for k, v := range b.Targets[0].Columns {
+		twin.Columns[k] = v
+	}
+	twin.Columns["Name"] = json.RawMessage(`"acme-web-2"`)
+	b.Targets = append(b.Targets, twin)
+	dst := destNode(t, keyB)
+	if _, err := dst.importBundle(b, ImportOptions{}); err == nil || !strings.Contains(err.Error(), "both deploy") {
+		t.Fatalf("err = %v", err)
+	}
+	if countRows(t, dst.w.db, &Target{}) != 0 {
+		t.Fatal("wrote")
+	}
+}
+
+func TestMigrateBundleRefusesFewIterations(t *testing.T) {
+	src, _ := sourceNode(t)
+	saved := pbkdf2Iterations
+	pbkdf2Iterations = saved / 2
+	path, _ := exportTo(t, src)
+	pbkdf2Iterations = saved
+	_, err := destNode(t, keyB).Import(path, passphrase, ImportOptions{})
+	if err == nil || !strings.Contains(err.Error(), "iterations") {
+		t.Fatalf("err = %v, want a refusal of the weak derivation", err)
+	}
+}
+
+// Every database read of an export runs in one transaction, so the bundle is
+// one snapshot even while the service writes.
+func TestMigrateExportReadsInOneTransaction(t *testing.T) {
+	src, _ := sourceNode(t)
+	var outside []string
+	if err := src.w.db.Callback().Query().Before("gorm:query").Register("test:intx", func(d *gorm.DB) {
+		if _, ok := d.Statement.ConnPool.(*sql.Tx); !ok {
+			outside = append(outside, d.Statement.Table)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exportTo(t, src)
+	if len(outside) != 0 {
+		t.Fatalf("queries outside the read transaction: %v", outside)
+	}
+}
+
+// Starting a target restored with start=false starts its stopped services,
+// ready first, then the app.
+func TestStartTargetStartsStoppedServicesFirst(t *testing.T) {
+	_, d, wc := restoreNode(t)
+	ctx := context.Background()
+	if _, err := wc.RestoreImported(ctx, "acme-web", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := wc.StartTarget(ctx, "acme-web"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(d.starts, ",") != "web-db,web" {
+		t.Fatalf("starts = %v, want the service before the app", d.starts)
+	}
+	// A running service is left alone on the next start.
+	d.starts = nil
+	if err := wc.StartTarget(ctx, "acme-web"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(d.starts, ",") != "web" {
+		t.Fatalf("second start = %v, want only the app", d.starts)
+	}
+}
+
+// An attempt recorded is not enough: a same-named component built on a
+// different previous image is not the one the lost call made.
+func TestRestoreImportedNoAdoptionOnOtherPreviousImage(t *testing.T) {
+	w, d, wc := restoreNode(t)
+	w.db.Model(&ImportedComponent{}).Where("name = ?", "web").Update("create_attempted", true)
+	d.comps = []client.ComponentResponse{{ID: "x1", Namespace: acmeNS, Name: "web", Image: "web:v2", PreviousImage: "web:v0", Phase: "Running"}}
+	if _, err := wc.RestoreImported(context.Background(), "acme-web", true); watcherclient.StatusCode(err) != http.StatusConflict {
+		t.Fatalf("err = %v, want 409", err)
+	}
+	if len(d.deploys) != 0 {
+		t.Fatal("created something")
 	}
 }

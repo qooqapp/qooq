@@ -90,6 +90,10 @@ type DeployRequest struct {
 	// it. Empty DesiredState (or "running") is the ordinary deploy.
 	PreviousImage string `json:"previous_image,omitempty"`
 	DesiredState  string `json:"desired_state,omitempty"`
+	// AdvertiseHost (create-only, same rule) records the address the env
+	// was resolved against on another machine, so the component is reported
+	// stale here when its env still names it.
+	AdvertiseHost string `json:"advertise_host,omitempty"`
 }
 
 // IngressSpec refines how a reverse proxy exposes a component. Every field is
@@ -147,7 +151,11 @@ type ComponentResponse struct {
 	// two places to answer "is this why my browser cannot reach it".
 	AdvertiseHostAtDeploy string `json:"advertise_host_at_deploy,omitempty"`
 	// AdvertiseHostNow accompanies it: what a redeploy would write instead.
-	AdvertiseHostNow string            `json:"advertise_host_now,omitempty"`
+	AdvertiseHostNow string `json:"advertise_host_now,omitempty"`
+	// AdvertiseHost is the address recorded when the component was last
+	// deployed, whether or not it is stale — what a move to another machine
+	// carries along (see DeployRequest.AdvertiseHost).
+	AdvertiseHost    string            `json:"advertise_host,omitempty"`
 	Mounts           []MountSpec       `json:"mounts,omitempty"`
 	Network          string            `json:"network,omitempty"`
 	Env              map[string]string `json:"env,omitempty"`

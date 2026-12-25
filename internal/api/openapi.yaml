@@ -188,7 +188,7 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "409":
           description: >
-            `previous_image` or `desired_state` was set and a component with
+            `previous_image`, `desired_state` or `advertise_host` was set and a component with
             this name already exists (they apply only on create), or a
             requested host port is taken.
           content:
@@ -1196,6 +1196,12 @@ components:
             start runs it. Empty or `running` is the ordinary deploy. An
             upsert that would replace an existing component is refused with
             409 when this is set.
+        advertise_host:
+          type: string
+          description: >
+            Create-only. The address the env was resolved against on another
+            machine; recorded instead of this daemon's own, so a component
+            whose env still names it shows as stale. Same 409 rule on replace.
       required: [name, image]
 
     ComponentResponse:
@@ -1218,6 +1224,9 @@ components:
           items:
             type: string
           description: The command override, absent when the image's own entrypoint runs.
+        advertise_host:
+          type: string
+          description: The advertise host recorded when the component was last deployed (or seeded on create).
         phase:
           type: string
           description: Runtime-neutral lifecycle phase. `Reserved` only appears in /v1/reservations answers.

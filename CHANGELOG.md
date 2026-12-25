@@ -12,8 +12,11 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   in a passphrase-encrypted bundle; the two watchers may use different secret keys. Import is all or nothing and
   leaves the targets paused and held. `POST /v1/targets/{name}/restore-imported` then recreates the components from
   the stored specs with the same images, no build, and can be called again safely; targets show `restore_pending`.
-- qooqd: deploy and upsert accept `previous_image` and `desired_state: "stopped"`, honoured only when the call creates
-  the component (an upsert that would replace one answers 409). Components report their `command`.
+- qooqd: deploy and upsert accept `previous_image`, `desired_state: "stopped"` and `advertise_host`, honoured only when
+  the call creates the component (an upsert that would replace one answers 409). Components report their `command`
+  and the `advertise_host` they were deployed with. Restored components keep the source node's address, so they show
+  as `stale addr` until `qooq watch redeploy --stale-addr`.
+- `qooq watch start` starts the target's stopped services (each until ready) before its app.
 
 ## v0.8.11 — 2026-12-24
 

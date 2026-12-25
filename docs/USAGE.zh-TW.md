@@ -1213,13 +1213,17 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # �
 
 - export 在帳號沒有 target 或有 stack 擁有的 target 時拒絕；任何解不開的值會讓它失敗並指出 target 與欄位。帳號 namespace
   裡沒有 target 擁有的 component 會列出並略過。
-- import 全有或全無：任一 target 名稱或 namespace secret 已存在就拒絕。匯入的 target 是 `deploy_paused`，並保留原本的
+- import 全有或全無：任一 target 名稱或 namespace secret 已存在、兩個 target 部署同一個 component、或 component 不在它
+  target 的 namespace 裡，都拒絕。匯入的 target 是 `deploy_paused`，並保留原本的
   `quota_hold`（沒有就設成 `migrating`），所以不會自己部署；`last_commit`、部署歷史、最後一次 build log 都保留。目的端沒設
-  secret key 時，除非 `--allow-plaintext` 否則拒絕。它不 build，也不連 qooqd。
+  secret key 時，除非 `--allow-plaintext` 否則拒絕。匯出時正在 build 的 target 匯入後是 `failed`（那次 build 哪邊都不會跑完）。
+  它不 build，也不連 qooqd。
 - `restore-imported` 先建服務（`start` 為 true 時逐一等到 ready）再建 app，用的是來源端的 image 與上一版 image（所以
   rollback 照常可用）。`start: false` 建好但不啟動。可以重複呼叫：完成後回 `already_restored`；部分失敗後只建還缺的。同名但不是它建的
-  component 回 409。target 上的 `restore_pending` 表示是否還待執行。
-- 部署當下烘進 env 的位址仍指向來源節點；用 `qooq watch redeploy --stale-addr` 更新。
+  component 回 409。target 上的 `restore_pending` 表示是否還待執行。`start: false` 之後，`qooq watch start` 會先啟動停著的
+  服務（逐一等到 ready）再啟動 app。
+- 部署當下烘進 env 的位址仍指向來源節點。還原的 component 記下的是來源端的 advertise 位址，所以 `component ls` 顯示
+  `Running (stale addr)`，用 `qooq watch redeploy --stale-addr` 更新。
 
 ## 常見問題
 

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/qooqapp/qooq/internal/runtime"
@@ -156,5 +157,49 @@ func TestCreateOptions_DeployNameConflict(t *testing.T) {
 	_, err := s.DeployWith(context.Background(), ComponentSpec{Name: "api", Image: "img:v2"}, CreateOptions{PreviousImage: "x"})
 	if !errors.Is(err, ErrNameConflict) {
 		t.Fatalf("err = %v, want ErrNameConflict", err)
+	}
+}
+
+// A seeded advertise host is what the component records, on both create paths,
+// and a later Start keeps it — so a component whose env names the source
+// machine is reported stale here.
+func TestCreateOptions_AdvertiseHostSeeded(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stopped=%v", stopped), func(t *testing.T) {
+			rt := newFakeRuntime()
+			st := newFakeStore()
+			s := newTestService(rt, st)
+			s.SetAdvertiseHost(func() string { return "10.0.0.2" })
+			comp, err := s.DeployWith(context.Background(), ComponentSpec{Name: "api", Image: "img:v1"},
+				CreateOptions{AdvertiseHost: "10.0.0.1", Stopped: stopped})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := st.GetComponent(comp.ID); got.Status.AdvertiseHost != "10.0.0.1" {
+				t.Fatalf("AdvertiseHost = %q, want the seeded 10.0.0.1", got.Status.AdvertiseHost)
+			}
+			if stopped {
+				if _, err := s.Start(context.Background(), comp.ID); err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := st.GetComponent(comp.ID); got.Status.AdvertiseHost != "10.0.0.1" {
+					t.Fatalf("after Start AdvertiseHost = %q", got.Status.AdvertiseHost)
+				}
+			}
+		})
+	}
+	// Without a seed, the daemon's own address, as before.
+	rt := newFakeRuntime()
+	st := newFakeStore()
+	s := newTestService(rt, st)
+	s.SetAdvertiseHost(func() string { return "10.0.0.2" })
+	comp := mustDeploy(t, s, "plain")
+	if got, _ := st.GetComponent(comp.ID); got.Status.AdvertiseHost != "10.0.0.2" {
+		t.Fatalf("unseeded AdvertiseHost = %q", got.Status.AdvertiseHost)
+	}
+	// And on replace it is refused like the other create-only options.
+	if _, _, err := s.UpsertWith(context.Background(), ComponentSpec{Name: "plain", Image: "img:v2"},
+		CreateOptions{AdvertiseHost: "10.0.0.1"}); !errors.Is(err, ErrCreateOnlyOption) {
+		t.Fatalf("err = %v", err)
 	}
 }

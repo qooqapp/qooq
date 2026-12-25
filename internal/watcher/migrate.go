@@ -8,6 +8,7 @@ import (
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -149,6 +150,11 @@ type ImportedComponent struct {
 	// the moment it is created. A retry after a partial failure skips exactly
 	// the components this restore made, and nothing it did not.
 	CreatedComponentID string `gorm:"not null;default:''"`
+	// CreateAttempted is set just before the create call. If the answer is
+	// lost (a timeout, or recording CreatedComponentID failed) the component
+	// may exist with no id recorded; a retry adopts it only when this is set
+	// and it matches the stored spec exactly (see restore.go).
+	CreateAttempted bool `gorm:"not null;default:false"`
 }
 
 // watcherModels is every table the watcher owns, for AutoMigrate. One list, so
@@ -248,19 +254,53 @@ func inAccount(namespace, slug string) bool {
 	return ok && acct == slug
 }
 
-// accountTargets returns the account's targets, ordered by name.
-func (m *Migrator) accountTargets(slug string) ([]Target, error) {
-	all, err := listTargets(m.w.db)
-	if err != nil {
-		return nil, fmt.Errorf("list targets: %w", err)
-	}
-	var out []Target
-	for _, t := range all {
-		if inAccount(namespaceOf(&t), slug) {
-			out = append(out, t)
+// readAccountRows reads the account's targets, namespace secrets (every
+// namespace of the account, not only the ones a target uses today — a secret
+// set ahead of a deploy is still the account's) and the targets' deploy
+// history, all in one read transaction: the service may be running, and a
+// target deleted or rebuilt between two separate reads would leave the bundle
+// with history for a row it does not carry, or a row newer than its history.
+func (m *Migrator) readAccountRows(slug string) (targets []Target, secrets []Secret, history []DeployHistory, err error) {
+	err = m.w.db.Transaction(func(tx *gorm.DB) error {
+		all, err := listTargets(tx)
+		if err != nil {
+			return fmt.Errorf("list targets: %w", err)
 		}
+		names := []string{}
+		for _, t := range all {
+			if inAccount(namespaceOf(&t), slug) {
+				targets = append(targets, t)
+				names = append(names, t.Name)
+			}
+		}
+		var allSecrets []Secret
+		if err := tx.Order("namespace").Order("name").Find(&allSecrets).Error; err != nil {
+			return fmt.Errorf("list secrets: %w", err)
+		}
+		for _, s := range allSecrets {
+			if inAccount(s.Namespace, slug) {
+				secrets = append(secrets, s)
+			}
+		}
+		if len(names) > 0 {
+			if err := tx.Where("target_name IN ?", names).Order("id").Find(&history).Error; err != nil {
+				return fmt.Errorf("list deploy history: %w", err)
+			}
+		}
+		return nil
+	}, snapshotTxOptions(m.w.db))
+	return targets, secrets, history, err
+}
+
+// snapshotTxOptions asks for one snapshot across several reads. Postgres's
+// default (read committed) takes a new snapshot per statement, so it needs
+// repeatable read; a sqlite read transaction in WAL mode already reads one
+// snapshot (the driver ignores the isolation level, so none is asked of it).
+func snapshotTxOptions(db *gorm.DB) *sql.TxOptions {
+	if db.Dialector.Name() == "postgres" {
+		return &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 	}
-	return out, nil
+	return &sql.TxOptions{ReadOnly: true}
 }
 
 // accountComponents lists the daemon's live components in the account's
@@ -354,7 +394,7 @@ func checkPassphrase(p string) error {
 }
 
 func (m *Migrator) buildBundle(ctx context.Context, slug string) (*migrationBundle, *ExportSummary, error) {
-	targets, err := m.accountTargets(slug)
+	targets, secrets, history, err := m.readAccountRows(slug)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -380,39 +420,21 @@ func (m *Migrator) buildBundle(ctx context.Context, slug string) (*migrationBund
 		CreatedAt:     time.Now().UTC(),
 		SourceVersion: version.String(),
 		Account:       slug,
+		History:       history,
 	}
-	namespaces := map[string]bool{}
-	names := make([]string, 0, len(targets))
 	for i := range targets {
 		bt, err := m.exportTarget(&targets[i])
 		if err != nil {
 			return nil, nil, err
 		}
 		b.Targets = append(b.Targets, bt)
-		namespaces[namespaceOf(&targets[i])] = true
-		names = append(names, targets[i].Name)
-	}
-
-	// Namespace secrets: every namespace of the account this watcher has
-	// secrets for, not only the ones a target uses today — a secret set ahead
-	// of a deploy is still the account's.
-	var secrets []Secret
-	if err := m.w.db.Order("namespace").Order("name").Find(&secrets).Error; err != nil {
-		return nil, nil, fmt.Errorf("list secrets: %w", err)
 	}
 	for _, s := range secrets {
-		if !inAccount(s.Namespace, slug) {
-			continue
-		}
 		plain, err := decryptCredential(s.Value, m.w.secretKey)
 		if err != nil {
 			return nil, nil, fmt.Errorf("secret %s/%s: %w", s.Namespace, s.Name, err)
 		}
 		b.Secrets = append(b.Secrets, bundleSecret{Namespace: s.Namespace, Name: s.Name, Value: plain})
-	}
-
-	if err := m.w.db.Where("target_name IN ?", names).Order("id").Find(&b.History).Error; err != nil {
-		return nil, nil, fmt.Errorf("list deploy history: %w", err)
 	}
 
 	comps, skipped, err := m.exportComponents(ctx, slug, targets)
@@ -638,8 +660,13 @@ func openBundle(data []byte, passphrase string) (*migrationBundle, error) {
 		return nil, fmt.Errorf("bundle format version %d is not supported (this watcher reads %d)", v, bundleFormatVersion)
 	}
 	iter := binary.BigEndian.Uint32(header[10:])
-	if iter == 0 || iter > maxBundleIterations {
-		return nil, errBundleOpen
+	// Never fewer than the writer uses: the count is in the file, and a
+	// bundle re-sealed with a cheap derivation is one an offline guesser can
+	// work through quickly. (The header is authenticated, but only by a key
+	// derived with this very count.)
+	if iter < uint32(pbkdf2Iterations) || iter > maxBundleIterations {
+		return nil, fmt.Errorf("bundle key derivation uses %d iterations; this watcher requires between %d and %d",
+			iter, pbkdf2Iterations, maxBundleIterations)
 	}
 	salt := header[14 : 14+saltLen]
 	nonce := header[14+saltLen:]
@@ -721,6 +748,8 @@ func (m *Migrator) importBundle(b *migrationBundle, opts ImportOptions) (*Import
 
 	targets := make([]Target, 0, len(b.Targets))
 	names := map[string]bool{}
+	namespaces := map[string]string{}
+	owners := map[string]string{}
 	for i, bt := range b.Targets {
 		t, err := targetFromColumns(bt.Columns)
 		if err != nil {
@@ -737,7 +766,15 @@ func (m *Migrator) importBundle(b *migrationBundle, opts ImportOptions) (*Import
 		if t.StackName != "" {
 			return nil, fmt.Errorf("bundle target %s belongs to a stack", t.Name)
 		}
+		// Two targets on one component fight over it (checkComponentUnclaimed);
+		// that check only sees rows already in the database, not each other.
+		component := namespaceOf(&t) + "/" + t.ComponentName
+		if other, dup := owners[component]; dup {
+			return nil, fmt.Errorf("bundle targets %s and %s both deploy %s", other, t.Name, component)
+		}
+		owners[component] = t.Name
 		names[t.Name] = true
+		namespaces[t.Name] = namespaceOf(&t)
 		if err := prepareImportedTarget(&t, bt.EncryptedInputs, key); err != nil {
 			return nil, fmt.Errorf("target %s: %w", t.Name, err)
 		}
@@ -763,7 +800,7 @@ func (m *Migrator) importBundle(b *migrationBundle, opts ImportOptions) (*Import
 			return nil, fmt.Errorf("bundle history row for unknown target %q", h.TargetName)
 		}
 	}
-	imported, err := importedComponentRows(b.Components, names, key)
+	imported, err := importedComponentRows(b.Components, namespaces, key)
 	if err != nil {
 		return nil, err
 	}
@@ -890,6 +927,14 @@ func prepareImportedTarget(t *Target, encryptedInputs []string, key string) erro
 	t.BuildTrigger = ""
 	t.BuildActor = ""
 	t.DeployPaused = true
+	// A build in progress on the source node when it was exported never
+	// finishes here: nothing on this node is running it. Left "building", the
+	// row would describe an attempt that cannot end, and anything that waits
+	// for builds to settle would wait forever.
+	if t.LastBuildStatus == BuildStatusBuilding {
+		t.LastBuildStatus = BuildStatusFailed
+		t.LastBuildError = "a build was in progress on the source node when this target was exported; it did not finish there or here"
+	}
 	if t.QuotaHold == "" {
 		t.QuotaHold = importHoldReason
 	}
@@ -899,7 +944,7 @@ func prepareImportedTarget(t *Target, encryptedInputs []string, key string) erro
 
 // importedComponentRows turns the bundle's components into pending rows,
 // services before the app of each target, the spec encrypted at rest.
-func importedComponentRows(comps []bundleComponent, targets map[string]bool, key string) ([]ImportedComponent, error) {
+func importedComponentRows(comps []bundleComponent, targets map[string]string, key string) ([]ImportedComponent, error) {
 	sorted := append([]bundleComponent(nil), comps...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return sorted[i].Role == roleService && sorted[j].Role != roleService
@@ -907,8 +952,16 @@ func importedComponentRows(comps []bundleComponent, targets map[string]bool, key
 	seq := map[string]int{}
 	var out []ImportedComponent
 	for _, c := range sorted {
-		if !targets[c.Target] {
+		ns, ok := targets[c.Target]
+		if !ok {
 			return nil, fmt.Errorf("bundle component %s/%s belongs to unknown target %q", c.Component.Namespace, c.Component.Name, c.Target)
+		}
+		// Restore creates exactly what is stored, so the namespace is checked
+		// here: an edited bundle must not put a component into default or into
+		// another account's space under cover of an account target.
+		if c.Component.Namespace != ns {
+			return nil, fmt.Errorf("bundle component %s/%s is not in its target %s's namespace %s",
+				c.Component.Namespace, c.Component.Name, c.Target, ns)
 		}
 		if c.Role != roleService && c.Role != roleApp {
 			return nil, fmt.Errorf("bundle component %s/%s has unknown role %q", c.Component.Namespace, c.Component.Name, c.Role)

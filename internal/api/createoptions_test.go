@@ -1,6 +1,8 @@
 package api
 
 import (
+	"io"
+	"log/slog"
 	"net/http"
 	"testing"
 
@@ -57,5 +59,24 @@ func TestComponentResponseCarriesCommand(t *testing.T) {
 	}
 	if got := decodeComponent(t, rec).Command; len(got) != 3 || got[0] != "serve" {
 		t.Fatalf("command = %v", got)
+	}
+}
+
+// A component recreated with the source machine's address, whose env still
+// names it, is reported stale on this daemon.
+func TestDeployRequestAdvertiseHostMakesStale(t *testing.T) {
+	svc := newTestService(t, nil)
+	svc.SetAdvertiseHost(func() string { return "10.0.0.2" })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := NewRouter(svc, log, "", "127.0.0.1:7777", nil, NewAdvertiseHost("10.0.0.2"), nil)
+	body := client.DeployRequest{Name: "web", Image: "fake:v1", AdvertiseHost: "10.0.0.1", DesiredState: "stopped",
+		Env: map[string]string{"API_URL": "http://10.0.0.1:19001"}}
+	rec := serve(h, jsonReq(t, http.MethodPost, "/v1/components/", body))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	got := decodeComponent(t, rec)
+	if got.AdvertiseHost != "10.0.0.1" || got.AdvertiseHostAtDeploy != "10.0.0.1" || got.AdvertiseHostNow != "10.0.0.2" {
+		t.Fatalf("advertise=%q at_deploy=%q now=%q", got.AdvertiseHost, got.AdvertiseHostAtDeploy, got.AdvertiseHostNow)
 	}
 }
