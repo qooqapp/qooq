@@ -1358,7 +1358,9 @@ paths:
         it; quota_hold does. Idempotent: after a finished restore it answers
         200 with status already_restored; after a partly failed one it skips
         the components that restore created (same namespace, name, image and
-        recorded id) and creates the rest. A skipped component is reported as
+        recorded id, or — when the answer to a create was lost — the same
+        image and previous image after an attempt was recorded) and creates
+        the rest. A skipped component is reported as
         it is and not started, even with start true.
       operationId: restoreImported
       parameters:
@@ -1377,8 +1379,10 @@ paths:
                 start:
                   type: boolean
                   description: >
-                    false creates every component without starting it
-                    (desired state stopped); true starts them.
+                    false creates the app without starting it (desired
+                    state stopped) and the services running, each waited on
+                    until ready — the state of a stopped target, whose
+                    services keep running; true starts the app as well.
       responses:
         '200':
           description: Restored now (status restored) or earlier (status already_restored).

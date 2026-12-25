@@ -622,21 +622,32 @@ func TestRestoreImportedServicesFirstWithPreviousImage(t *testing.T) {
 	}
 }
 
+// start=false mirrors a stopped target on the source: stopping a target stops
+// only its app, so the services come up running (and ready) and only the app is
+// created stopped and never started.
 func TestRestoreImportedStartFalse(t *testing.T) {
 	_, d, wc := restoreNode(t)
 	resp, err := wc.RestoreImported(context.Background(), "acme-web", false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := map[string]string{"web-db": "", "web": "stopped"}
 	for _, req := range d.deploys {
-		if req.DesiredState != "stopped" {
-			t.Fatalf("%s created with desired_state %q, want stopped", req.Name, req.DesiredState)
+		if req.DesiredState != want[req.Name] {
+			t.Fatalf("%s created with desired_state %q, want %q", req.Name, req.DesiredState, want[req.Name])
 		}
 	}
 	for _, c := range resp.Components {
-		if c.DesiredState != "Stopped" || c.Phase != "Exited" {
-			t.Fatalf("%s is %s/%s", c.Name, c.DesiredState, c.Phase)
+		ds, ph := "Running", "Running"
+		if c.Name == "web" {
+			ds, ph = "Stopped", "Exited"
 		}
+		if c.DesiredState != ds || c.Phase != ph {
+			t.Fatalf("%s is %s/%s, want %s/%s", c.Name, c.DesiredState, c.Phase, ds, ph)
+		}
+	}
+	if len(d.starts) != 0 {
+		t.Fatalf("started %v", d.starts)
 	}
 }
 
@@ -893,30 +904,6 @@ func TestMigrateExportReadsInOneTransaction(t *testing.T) {
 	}
 }
 
-// Starting a target restored with start=false starts its stopped services,
-// ready first, then the app.
-func TestStartTargetStartsStoppedServicesFirst(t *testing.T) {
-	_, d, wc := restoreNode(t)
-	ctx := context.Background()
-	if _, err := wc.RestoreImported(ctx, "acme-web", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := wc.StartTarget(ctx, "acme-web"); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(d.starts, ",") != "web-db,web" {
-		t.Fatalf("starts = %v, want the service before the app", d.starts)
-	}
-	// A running service is left alone on the next start.
-	d.starts = nil
-	if err := wc.StartTarget(ctx, "acme-web"); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(d.starts, ",") != "web" {
-		t.Fatalf("second start = %v, want only the app", d.starts)
-	}
-}
-
 // An attempt recorded is not enough: a same-named component built on a
 // different previous image is not the one the lost call made.
 func TestRestoreImportedNoAdoptionOnOtherPreviousImage(t *testing.T) {
@@ -928,5 +915,55 @@ func TestRestoreImportedNoAdoptionOnOtherPreviousImage(t *testing.T) {
 	}
 	if len(d.deploys) != 0 {
 		t.Fatal("created something")
+	}
+}
+
+// The image half of adoption: attempt recorded and previous image matching are
+// not enough when the image differs.
+func TestRestoreImportedNoAdoptionOnOtherImage(t *testing.T) {
+	w, d, wc := restoreNode(t)
+	w.db.Model(&ImportedComponent{}).Where("name = ?", "web").Update("create_attempted", true)
+	d.comps = []client.ComponentResponse{{ID: "x1", Namespace: acmeNS, Name: "web", Image: "web:v3", PreviousImage: "web:v1", Phase: "Running"}}
+	if _, err := wc.RestoreImported(context.Background(), "acme-web", true); watcherclient.StatusCode(err) != http.StatusConflict {
+		t.Fatalf("err = %v, want 409", err)
+	}
+	if len(d.deploys) != 0 {
+		t.Fatal("created something")
+	}
+}
+
+// An adopted component's id is recorded, so a later retry knows it by id.
+func TestRestoreImportedAdoptionRecordsID(t *testing.T) {
+	w, d, wc := restoreNode(t)
+	ctx := context.Background()
+	d.loseOnce = "web-db"
+	if _, err := wc.RestoreImported(ctx, "acme-web", true); err == nil {
+		t.Fatal("want the lost answer as an error")
+	}
+	d.failOnce = "web"
+	if _, err := wc.RestoreImported(ctx, "acme-web", true); err == nil {
+		t.Fatal("want the app's failure")
+	}
+	var row ImportedComponent
+	if err := w.db.Where("name = ?", "web-db").First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.CreatedComponentID == "" || row.CreatedComponentID != d.comps[0].ID {
+		t.Fatalf("created_component_id = %q, want %q", row.CreatedComponentID, d.comps[0].ID)
+	}
+}
+
+// A row that says building, with the claim held by this watcher, is not
+// refused: the handler holds the target's lock and claim, so no build of it
+// is running (a stale "building" must not block restore forever).
+func TestRestoreImportedNotRefusedByStaleBuilding(t *testing.T) {
+	w, _, wc := restoreNode(t)
+	w.db.Model(&Target{}).Where("name = ?", "acme-web").Updates(map[string]any{
+		"last_build_status": BuildStatusBuilding,
+		"claimed_by":        w.instanceID,
+		"claimed_until":     time.Now().Add(time.Hour),
+	})
+	if _, err := wc.RestoreImported(context.Background(), "acme-web", true); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 }

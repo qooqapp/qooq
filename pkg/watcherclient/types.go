@@ -428,9 +428,9 @@ type VersionResponse struct {
 
 // RestoreImportedRequest is the body of POST /v1/targets/{name}/restore-imported.
 //
-// Start false recreates every component without starting it (desired state
-// stopped); true starts each one, services first, waiting for each service to
-// be ready before the app.
+// Services are always created running, each waited on until ready, before
+// the app. Start false creates the app stopped (desired state stopped) — the
+// state of a stopped target, whose services keep running; true starts it.
 type RestoreImportedRequest struct {
 	Start bool `json:"start"`
 }

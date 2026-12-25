@@ -1231,11 +1231,11 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # re
   history and the last build log are kept. Without a secret key on the destination, import refuses unless
   `--allow-plaintext`. A target exported mid-build arrives as `failed` (that build finishes nowhere). It builds
   nothing and does not contact qooqd.
-- `restore-imported` recreates services first (waiting for each to be ready when `start` is true), then the app,
-  with the images and previous images the source had (so rollback works). `start: false` creates them stopped. It
+- `restore-imported` recreates services first (each running and waited on until ready), then the app,
+  with the images and previous images the source had (so rollback works). `start: false` creates the app stopped and
+  the services running, as on a stopped target (stopping a target never stops its services). It
   can be called again: `already_restored` once done; after a partial failure it creates only what is missing. A
   component of that name it did not create is a 409. `restore_pending` on the target says whether it is still due.
-  After `start: false`, `qooq watch start` starts the stopped services (each until ready) before the app.
 - Addresses baked into env at deploy time still name the source node. Restored components record the source's
   advertise address, so `component ls` shows `Running (stale addr)` and `qooq watch redeploy --stale-addr` fixes them.
 

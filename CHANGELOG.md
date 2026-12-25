@@ -16,7 +16,6 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
   the call creates the component (an upsert that would replace one answers 409). Components report their `command`
   and the `advertise_host` they were deployed with. Restored components keep the source node's address, so they show
   as `stale addr` until `qooq watch redeploy --stale-addr`.
-- `qooq watch start` starts the target's stopped services (each until ready) before its app.
 
 ## v0.8.11 — 2026-12-24
 

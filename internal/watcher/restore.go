@@ -36,11 +36,17 @@ import (
 //   - a component it finds that it did not create (another id or another
 //     image) is a 409, and nothing is touched.
 //
+// start=false creates the app stopped and the services running (each waited
+// on until ready, as with start=true). That is the state a stopped target is
+// in on the source: stopping a target stops only its app (stopComponentFor),
+// so `qooq watch start` afterwards starts only the app and finds its services
+// up. Services created stopped would leave the app to start against a
+// database that is not running.
+//
 // A component left from an earlier partial run is not started by a later
 // start=true call even if it is stopped: it is reported as it is. Starting
-// things that were not just created is what `qooq watch start` is for (it
-// starts stopped services before the app, see startComponentFor), and keeping
-// this step to "create what is missing" keeps a re-run harmless.
+// things that were not just created is what `qooq watch start` is for, and
+// keeping this step to "create what is missing" keeps a re-run harmless.
 
 var (
 	errNothingImported = errors.New("this target has no imported components waiting to be restored (it was not brought in by migrate import)")
@@ -167,13 +173,15 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 			resp.Components = append(resp.Components, out)
 			continue
 		}
-		req, err := w.restoreRequest(ctx, specs[i], r.GroupName, start)
+		// Services always run; only the app follows start (see above).
+		run := start || r.Role == roleService
+		req, err := w.restoreRequest(ctx, specs[i], r.GroupName, run)
 		if err != nil {
 			return nil, http.StatusBadGateway, fmt.Errorf("%s/%s: %w", r.Namespace, r.Name, err)
 		}
 		w.log.Info("restoring imported component",
 			zap.String("target", t.Name), zap.String("component", r.Namespace+"/"+r.Name),
-			zap.String("image", r.Image), zap.Bool("start", start))
+			zap.String("image", r.Image), zap.Bool("start", run))
 		if err := w.db.Model(&ImportedComponent{}).Where("id = ?", r.ID).
 			Update("create_attempted", true).Error; err != nil {
 			return nil, http.StatusInternalServerError, fmt.Errorf("record attempt %s/%s: %w", r.Namespace, r.Name, err)
@@ -192,7 +200,7 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 			Update("created_component_id", comp.ID).Error; err != nil {
 			return nil, http.StatusInternalServerError, fmt.Errorf("record created %s/%s: %w", r.Namespace, r.Name, err)
 		}
-		if start && r.Role == roleService {
+		if r.Role == roleService {
 			// The app connects to its services as it starts; the same wait the
 			// pipeline does before deploying an app.
 			if err := w.waitForComponentReady(ctx, comp.ID, r.Name); err != nil {
