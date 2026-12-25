@@ -1,0 +1,743 @@
+package watcher
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	"github.com/qooqapp/qooq/pkg/client"
+	"github.com/qooqapp/qooq/pkg/watcherclient"
+)
+
+const (
+	keyA       = "source-node-secret-key"
+	keyB       = "destination-node-secret-key"
+	passphrase = "correct horse battery staple"
+	acmeNS     = "acme--prod"
+)
+
+// restoreDaemon is a stateful stand-in for qooqd: enough of list/get/deploy and
+// groups for export and restore, recording every create in order.
+type restoreDaemon struct {
+	mu      sync.Mutex
+	comps   []client.ComponentResponse
+	groups  []client.GroupResponse
+	deploys []client.DeployRequest
+	// failOnce makes the next deploy of this name answer 500, once.
+	failOnce string
+	// neverReady makes this component come up Exited and given up on.
+	neverReady string
+	nextID     int
+}
+
+func (d *restoreDaemon) start(t *testing.T) *client.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(d.serve))
+	t.Cleanup(srv.Close)
+	return client.New(srv.URL)
+}
+
+func (d *restoreDaemon) serve(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	reply := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	switch {
+	case r.URL.Path == "/v1/groups" && r.Method == http.MethodGet:
+		reply(200, d.groups)
+	case r.URL.Path == "/v1/groups" && r.Method == http.MethodPost:
+		var req client.CreateGroupRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		d.nextID++
+		g := client.GroupResponse{ID: fmt.Sprintf("g%d", d.nextID), Name: req.Name}
+		d.groups = append(d.groups, g)
+		reply(201, g)
+	case (r.URL.Path == "/v1/components" || r.URL.Path == "/v1/components/") && r.Method == http.MethodGet:
+		reply(200, d.comps)
+	case (r.URL.Path == "/v1/components" || r.URL.Path == "/v1/components/") && r.Method == http.MethodPost:
+		var req client.DeployRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if d.failOnce != "" && d.failOnce == req.Name {
+			d.failOnce = ""
+			reply(500, client.ErrorResponse{Error: "internal error"})
+			return
+		}
+		for _, c := range d.comps {
+			if c.Namespace == req.Namespace && c.Name == req.Name {
+				reply(409, client.ErrorResponse{Error: "component name already in use"})
+				return
+			}
+		}
+		d.deploys = append(d.deploys, req)
+		d.nextID++
+		c := client.ComponentResponse{
+			ID: fmt.Sprintf("c%d", d.nextID), Namespace: req.Namespace, Name: req.Name, Image: req.Image,
+			Command: req.Command, Env: req.Env, Network: req.Network, GroupID: req.GroupID,
+			PreviousImage: req.PreviousImage, Phase: "Running", DesiredState: "Running",
+		}
+		if strings.EqualFold(req.DesiredState, "stopped") {
+			c.Phase, c.DesiredState = "Exited", "Stopped"
+		}
+		if req.Name == d.neverReady {
+			c.Phase, c.RestartExhausted = "Exited", true
+		}
+		d.comps = append(d.comps, c)
+		reply(201, c)
+	case strings.HasPrefix(r.URL.Path, "/v1/components/") && r.Method == http.MethodGet:
+		id := strings.TrimPrefix(r.URL.Path, "/v1/components/")
+		for _, c := range d.comps {
+			if c.ID == id {
+				reply(200, c)
+				return
+			}
+		}
+		reply(404, client.ErrorResponse{Error: "not found"})
+	default:
+		reply(404, client.ErrorResponse{Error: "no route " + r.Method + " " + r.URL.Path})
+	}
+}
+
+func mustEnc(t *testing.T, plain, key string) string {
+	t.Helper()
+	v, err := encryptCredential(plain, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func topologyJSON(t *testing.T, services ...watcherclient.TopologyService) string {
+	t.Helper()
+	b, err := json.Marshal(watcherclient.Topology{Services: services})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// sourceNode builds node A: one account target with every secret column
+// filled, a namespace secret, history, its components on a fake daemon, plus
+// a target of an account whose slug merely starts with "acme".
+func sourceNode(t *testing.T) (*Migrator, *restoreDaemon) {
+	t.Helper()
+	db := newTestDB(t)
+	d := &restoreDaemon{
+		groups: []client.GroupResponse{{ID: "gA", Name: "acme--prod-web"}},
+		comps: []client.ComponentResponse{
+			{ID: "a1", Namespace: acmeNS, Name: "web-db", Image: "postgres:16", Phase: "Running", DesiredState: "Running",
+				GroupID: "gA", Env: map[string]string{"POSTGRES_PASSWORD": "pw-original"}},
+			{ID: "a2", Namespace: acmeNS, Name: "web", Image: "web:v2", PreviousImage: "web:v1", Phase: "Exited",
+				DesiredState: "Stopped", GroupID: "gA", Command: []string{"serve"},
+				Ports: []client.PortSpec{{ContainerPort: 8080, HostPort: 19001}}},
+			{ID: "a3", Namespace: acmeNS, Name: "stray", Image: "stray:1", Phase: "Running"},
+			{ID: "a4", Namespace: "acme-corp--prod", Name: "web", Image: "other:1", Phase: "Running"},
+		},
+	}
+	m, err := NewMigrator(MigrateConfig{DB: db, SecretKey: keyA, QooqdAddr: "unused"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.w.client = d.start(t)
+
+	inputs, _ := json.Marshal(map[string]string{"API_KEY": mustEnc(t, "k-secret", keyA), "MODE": "prod"})
+	rows := []Target{
+		{
+			Name: "acme-web", RepoURL: "https://example.com/acme/web.git", ComponentName: "web",
+			DeploySpec:      `{"namespace":"` + acmeNS + `"}`,
+			AuthType:        AuthTypeToken,
+			AuthCredential:  mustEnc(t, "git-token", keyA),
+			WebhookSecret:   mustEnc(t, "hook-secret", keyA),
+			ServiceState:    mustEnc(t, `{"db":{"password":"pw-original"}}`, keyA),
+			InputValues:     string(inputs),
+			Topology:        topologyJSON(t, watcherclient.TopologyService{Name: "db", Component: "web-db", Type: "postgres"}),
+			LastCommit:      "abc1234",
+			LastBuildStatus: BuildStatusSuccess,
+			LastBuildLog:    "step 1/3\nok\n",
+			QuotaHold:       "frozen",
+			ClaimedBy:       "node-a/watcher",
+		},
+		{Name: "other-web", RepoURL: "https://example.com/o/web.git", ComponentName: "web",
+			DeploySpec: `{"namespace":"acme-corp--prod"}`},
+	}
+	for i := range rows {
+		if err := db.Create(&rows[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range []Secret{
+		{Namespace: acmeNS, Name: "STRIPE", Value: mustEnc(t, "sk-live", keyA)},
+		{Namespace: "acme-corp--prod", Name: "STRIPE", Value: mustEnc(t, "not-ours", keyA)},
+	} {
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, h := range []DeployHistory{
+		{TargetName: "acme-web", Generation: 1, Revision: "aaa", Status: BuildStatusSuccess, FinishedAt: time.Now()},
+		{TargetName: "acme-web", Generation: 2, Revision: "abc1234", Status: BuildStatusSuccess, FinishedAt: time.Now()},
+		{TargetName: "other-web", Generation: 1, Status: BuildStatusSuccess, FinishedAt: time.Now()},
+	} {
+		if err := db.Create(&h).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return m, d
+}
+
+func destNode(t *testing.T, key string) *Migrator {
+	t.Helper()
+	m, err := NewMigrator(MigrateConfig{DB: newTestDB(t), SecretKey: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func exportTo(t *testing.T, m *Migrator) (string, *ExportSummary) {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "acme.bundle")
+	sum, err := m.Export(context.Background(), "acme", passphrase, out)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	return out, sum
+}
+
+func countRows(t *testing.T, db *gorm.DB, model any) int64 {
+	t.Helper()
+	var n int64
+	if err := db.Model(model).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestMigrateRoundTripDifferentKeys(t *testing.T) {
+	src, _ := sourceNode(t)
+	path, sum := exportTo(t, src)
+
+	if sum.Targets != 1 || sum.Secrets != 1 || sum.History != 2 || sum.Components != 2 {
+		t.Fatalf("summary = %+v, want 1 target, 1 secret, 2 history, 2 components", sum)
+	}
+	if strings.Join(sum.Skipped, ",") != acmeNS+"/stray" {
+		t.Fatalf("skipped = %v, want only the unowned acme component", sum.Skipped)
+	}
+	if strings.Join(sum.Images, ",") != "postgres:16,web:v1,web:v2" {
+		t.Fatalf("images = %v", sum.Images)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("bundle mode = %v (%v), want 0600", fi.Mode().Perm(), err)
+	}
+	raw, _ := os.ReadFile(path)
+	for _, s := range []string{"pw-original", "git-token", "sk-live", "k-secret", "acme-web"} {
+		if strings.Contains(string(raw), s) {
+			t.Fatalf("bundle file holds %q in the clear", s)
+		}
+	}
+
+	dst := destNode(t, keyB)
+	isum, err := dst.Import(path, passphrase, ImportOptions{})
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if len(isum.Targets) != 1 || isum.Components != 2 {
+		t.Fatalf("import summary = %+v", isum)
+	}
+
+	got, err := getTargetByName(dst.w.db, "acme-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for field, want := range map[string]string{
+		"auth_credential": "git-token", "webhook_secret": "hook-secret",
+		"service_state": `{"db":{"password":"pw-original"}}`,
+	} {
+		stored := map[string]string{"auth_credential": got.AuthCredential, "webhook_secret": got.WebhookSecret,
+			"service_state": got.ServiceState}[field]
+		if !strings.HasPrefix(stored, encPrefixV2) {
+			t.Fatalf("%s not re-encrypted: %q", field, stored)
+		}
+		if plain, err := decryptCredential(stored, keyB); err != nil || plain != want {
+			t.Fatalf("%s with key B = %q, %v; want %q", field, plain, err, want)
+		}
+		if _, err := decryptCredential(stored, keyA); err == nil {
+			t.Fatalf("%s decrypts with the source key", field)
+		}
+	}
+	var inputs map[string]string
+	_ = json.Unmarshal([]byte(got.InputValues), &inputs)
+	if inputs["MODE"] != "prod" {
+		t.Fatalf("plain input changed: %q", inputs["MODE"])
+	}
+	if v, err := decryptCredential(inputs["API_KEY"], keyB); err != nil || v != "k-secret" {
+		t.Fatalf("API_KEY with key B = %q, %v", v, err)
+	}
+	if _, err := decryptCredential(inputs["API_KEY"], keyA); err == nil {
+		t.Fatal("API_KEY decrypts with the source key")
+	}
+	// The service reads it back exactly as before.
+	state, err := dst.w.loadServiceState(got)
+	if err != nil || state["db"].Password != "pw-original" {
+		t.Fatalf("loadServiceState = %+v, %v", state, err)
+	}
+
+	var sec Secret
+	if err := dst.w.db.Where("namespace = ? AND name = ?", acmeNS, "STRIPE").First(&sec).Error; err != nil {
+		t.Fatal(err)
+	}
+	if v, err := decryptCredential(sec.Value, keyB); err != nil || v != "sk-live" {
+		t.Fatalf("secret with key B = %q, %v", v, err)
+	}
+	if _, err := decryptCredential(sec.Value, keyA); err == nil {
+		t.Fatal("secret decrypts with the source key")
+	}
+	if countRows(t, dst.w.db, &Secret{}) != 1 {
+		t.Fatal("another account's secret travelled")
+	}
+
+	// Unchanged: what was deployed and how it went.
+	if got.LastCommit != "abc1234" || got.LastBuildStatus != BuildStatusSuccess || got.LastBuildLog != "step 1/3\nok\n" {
+		t.Fatalf("deploy state changed: commit=%q status=%q log=%q", got.LastCommit, got.LastBuildStatus, got.LastBuildLog)
+	}
+	// Reset: nothing deploys until someone says so, and no foreign lease.
+	if !got.DeployPaused || got.QuotaHold != "frozen" || got.ClaimedBy != "" || got.ForceRebuild || got.RestoredAt != nil {
+		t.Fatalf("imported row not held: paused=%v hold=%q claimed=%q force=%v", got.DeployPaused, got.QuotaHold, got.ClaimedBy, got.ForceRebuild)
+	}
+
+	var hist []DeployHistory
+	dst.w.db.Order("id").Find(&hist)
+	if len(hist) != 2 || hist[0].Revision != "aaa" || hist[1].Revision != "abc1234" {
+		t.Fatalf("history = %+v", hist)
+	}
+
+	var pending []ImportedComponent
+	dst.w.db.Order("seq").Find(&pending)
+	if len(pending) != 2 || pending[0].Role != roleService || pending[1].Role != roleApp {
+		t.Fatalf("pending = %+v, want service then app", pending)
+	}
+	if strings.Contains(pending[0].Spec, "pw-original") {
+		t.Fatal("stored component spec holds the password in the clear")
+	}
+}
+
+func TestMigrateImportSetsHoldWhenNone(t *testing.T) {
+	src, _ := sourceNode(t)
+	src.w.db.Model(&Target{}).Where("name = ?", "acme-web").Update("quota_hold", "")
+	path, _ := exportTo(t, src)
+	dst := destNode(t, keyB)
+	if _, err := dst.Import(path, passphrase, ImportOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := getTargetByName(dst.w.db, "acme-web")
+	if got.QuotaHold != importHoldReason {
+		t.Fatalf("quota_hold = %q, want %q", got.QuotaHold, importHoldReason)
+	}
+	// And it keeps the sweep away: dueTargets never hands it out.
+	due, _ := dueTargets(dst.w.db, time.Now().Add(time.Hour), "")
+	if len(due) != 0 {
+		t.Fatalf("imported target is due: %+v", due)
+	}
+}
+
+func TestMigrateExportRefusals(t *testing.T) {
+	t.Run("stack-owned", func(t *testing.T) {
+		src, _ := sourceNode(t)
+		src.w.db.Model(&Target{}).Where("name = ?", "acme-web").Update("stack_name", "acme--prod")
+		_, err := src.Export(context.Background(), "acme", passphrase, filepath.Join(t.TempDir(), "b"))
+		if err == nil || !strings.Contains(err.Error(), "acme-web") || !strings.Contains(err.Error(), "stack") {
+			t.Fatalf("err = %v, want a refusal naming the stack-owned target", err)
+		}
+	})
+	t.Run("no targets", func(t *testing.T) {
+		src, _ := sourceNode(t)
+		_, err := src.Export(context.Background(), "globex", passphrase, filepath.Join(t.TempDir(), "b"))
+		if err == nil || !strings.Contains(err.Error(), "no targets") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("undecryptable", func(t *testing.T) {
+		src, _ := sourceNode(t)
+		src.w.secretKey = "some-other-key"
+		out := filepath.Join(t.TempDir(), "b")
+		_, err := src.Export(context.Background(), "acme", passphrase, out)
+		if err == nil || !strings.Contains(err.Error(), "acme-web") || !strings.Contains(err.Error(), "auth_credential") {
+			t.Fatalf("err = %v, want one naming target and field", err)
+		}
+		if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+			t.Fatal("a failed export left a file behind")
+		}
+	})
+	t.Run("bad slug and short passphrase", func(t *testing.T) {
+		src, _ := sourceNode(t)
+		if _, err := src.Export(context.Background(), "acme--prod", passphrase, filepath.Join(t.TempDir(), "b")); err == nil {
+			t.Fatal("a qualified namespace was accepted as a slug")
+		}
+		if _, err := src.Export(context.Background(), "acme", "short", filepath.Join(t.TempDir(), "b")); err == nil {
+			t.Fatal("a short passphrase was accepted")
+		}
+	})
+}
+
+func TestMigrateImportAllOrNothing(t *testing.T) {
+	src, _ := sourceNode(t)
+	path, _ := exportTo(t, src)
+
+	for name, seed := range map[string]func(*Migrator){
+		"existing target": func(m *Migrator) {
+			m.w.db.Create(&Target{Name: "acme-web", ComponentName: "x", DeploySpec: `{"namespace":"globex--prod"}`})
+		},
+		"existing secret": func(m *Migrator) {
+			m.w.db.Create(&Secret{Namespace: acmeNS, Name: "STRIPE", Value: "x"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dst := destNode(t, keyB)
+			seed(dst)
+			beforeT, beforeS := countRows(t, dst.w.db, &Target{}), countRows(t, dst.w.db, &Secret{})
+			_, err := dst.Import(path, passphrase, ImportOptions{})
+			if err == nil || !strings.Contains(err.Error(), "already has") {
+				t.Fatalf("err = %v, want a refusal", err)
+			}
+			if countRows(t, dst.w.db, &Target{}) != beforeT || countRows(t, dst.w.db, &Secret{}) != beforeS ||
+				countRows(t, dst.w.db, &DeployHistory{}) != 0 || countRows(t, dst.w.db, &ImportedComponent{}) != 0 {
+				t.Fatal("a refused import wrote something")
+			}
+		})
+	}
+}
+
+func TestMigrateImportBadBundle(t *testing.T) {
+	src, _ := sourceNode(t)
+	path, _ := exportTo(t, src)
+	raw, _ := os.ReadFile(path)
+
+	nothingWritten := func(t *testing.T, dst *Migrator) {
+		t.Helper()
+		if countRows(t, dst.w.db, &Target{}) != 0 || countRows(t, dst.w.db, &Secret{}) != 0 {
+			t.Fatal("a failed import wrote something")
+		}
+	}
+	t.Run("wrong passphrase", func(t *testing.T) {
+		dst := destNode(t, keyB)
+		_, err := dst.Import(path, "the wrong passphrase!", ImportOptions{})
+		if !errors.Is(err, errBundleOpen) {
+			t.Fatalf("err = %v", err)
+		}
+		nothingWritten(t, dst)
+	})
+	for _, off := range []int{12, 20, bundleHeaderLen + 5, len(raw) - 1} {
+		t.Run(fmt.Sprintf("tampered byte %d", off), func(t *testing.T) {
+			bad := append([]byte(nil), raw...)
+			bad[off] ^= 0x01
+			p := filepath.Join(t.TempDir(), "bad")
+			_ = os.WriteFile(p, bad, 0o600)
+			dst := destNode(t, keyB)
+			if _, err := dst.Import(p, passphrase, ImportOptions{}); err == nil {
+				t.Fatal("a modified bundle was accepted")
+			}
+			nothingWritten(t, dst)
+		})
+	}
+	t.Run("not a bundle", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "x")
+		_ = os.WriteFile(p, []byte("hello"), 0o600)
+		if _, err := destNode(t, keyB).Import(p, passphrase, ImportOptions{}); err == nil {
+			t.Fatal("accepted")
+		}
+	})
+}
+
+func TestMigrateImportWithoutKey(t *testing.T) {
+	src, _ := sourceNode(t)
+	path, _ := exportTo(t, src)
+	dst := destNode(t, "")
+	if _, err := dst.Import(path, passphrase, ImportOptions{}); err == nil || !strings.Contains(err.Error(), "allow-plaintext") {
+		t.Fatalf("err = %v, want a refusal", err)
+	}
+	if countRows(t, dst.w.db, &Target{}) != 0 {
+		t.Fatal("wrote")
+	}
+	if _, err := dst.Import(path, passphrase, ImportOptions{AllowPlaintext: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := getTargetByName(dst.w.db, "acme-web")
+	if got.AuthCredential != "git-token" {
+		t.Fatalf("plaintext import stored %q", got.AuthCredential)
+	}
+}
+
+func TestMigrateImages(t *testing.T) {
+	src, _ := sourceNode(t)
+	refs, err := src.Images(context.Background(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every acme component, owned or not; never the look-alike account's.
+	if strings.Join(refs, ",") != "postgres:16,stray:1,web:v1,web:v2" {
+		t.Fatalf("images = %v", refs)
+	}
+}
+
+func TestReadPassphrase(t *testing.T) {
+	p, err := ReadPassphrase(strings.NewReader(passphrase+"\r\nsecond line"), "")
+	if err != nil || p != passphrase {
+		t.Fatalf("got %q, %v", p, err)
+	}
+	f := filepath.Join(t.TempDir(), "p")
+	_ = os.WriteFile(f, []byte(passphrase+"\n"), 0o600)
+	if p, err := ReadPassphrase(strings.NewReader("ignored"), f); err != nil || p != passphrase {
+		t.Fatalf("file: %q, %v", p, err)
+	}
+	if _, err := ReadPassphrase(strings.NewReader("short\n"), ""); err == nil {
+		t.Fatal("short passphrase accepted")
+	}
+}
+
+// --- restore-imported --------------------------------------------------
+
+// restoreNode imports the source bundle into a destination watcher with a
+// fresh daemon behind it and serves its routes. The quota hold the import
+// keeps is lifted, as the caller does before restoring.
+func restoreNode(t *testing.T) (*Watcher, *restoreDaemon, *watcherclient.Client) {
+	t.Helper()
+	src, _ := sourceNode(t)
+	path, _ := exportTo(t, src)
+	dst := destNode(t, keyB)
+	if _, err := dst.Import(path, passphrase, ImportOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	w := dst.w
+	w.log = zap.NewNop()
+	w.instanceID = "node-b/watcher"
+	d := &restoreDaemon{}
+	w.client = d.start(t)
+	if err := w.db.Model(&Target{}).Where("name = ?", "acme-web").Update("quota_hold", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	w.registerRoutes(r)
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	return w, d, watcherclient.New(srv.URL)
+}
+
+func TestRestoreImportedServicesFirstWithPreviousImage(t *testing.T) {
+	w, d, wc := restoreNode(t)
+	ctx := context.Background()
+
+	tr, err := wc.GetTarget(ctx, "acme-web")
+	if err != nil || !tr.RestorePending {
+		t.Fatalf("restore_pending = %v, %v; want true", tr != nil && tr.RestorePending, err)
+	}
+
+	resp, err := wc.RestoreImported(ctx, "acme-web", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Status != watcherclient.RestoreStatusRestored || len(resp.Components) != 2 {
+		t.Fatalf("resp = %+v", resp)
+	}
+	if len(d.deploys) != 2 || d.deploys[0].Name != "web-db" || d.deploys[1].Name != "web" {
+		t.Fatalf("deploy order = %+v, want service then app", d.deploys)
+	}
+	app := d.deploys[1]
+	if app.Image != "web:v2" || app.PreviousImage != "web:v1" || app.DesiredState != "" ||
+		len(app.Command) != 1 || app.Ports[0].HostPort != 19001 {
+		t.Fatalf("app request = %+v", app)
+	}
+	if d.deploys[0].Env["POSTGRES_PASSWORD"] != "pw-original" {
+		t.Fatal("service env did not carry its password")
+	}
+	// One group, recreated by name on this daemon and used by both.
+	if len(d.groups) != 1 || d.groups[0].Name != "acme--prod-web" || app.GroupID != d.groups[0].ID || d.deploys[0].GroupID != app.GroupID {
+		t.Fatalf("groups = %+v, app group %q", d.groups, app.GroupID)
+	}
+
+	got, _ := getTargetByName(w.db, "acme-web")
+	if got.RestoredAt == nil || countRows(t, w.db, &ImportedComponent{}) != 0 {
+		t.Fatal("success did not clear the pending specs")
+	}
+	if got.LastCommit != "abc1234" || got.BuildGeneration != 0 || countRows(t, w.db, &DeployHistory{}) != 2 {
+		t.Fatal("restore recorded itself as a build")
+	}
+	if tr, _ := wc.GetTarget(ctx, "acme-web"); tr.RestorePending {
+		t.Fatal("restore_pending still true")
+	}
+
+	// Again: the caller may re-run its steps.
+	again, err := wc.RestoreImported(ctx, "acme-web", true)
+	if err != nil || again.Status != watcherclient.RestoreStatusAlreadyRestored {
+		t.Fatalf("second call = %+v, %v", again, err)
+	}
+	if len(d.deploys) != 2 {
+		t.Fatal("second call deployed again")
+	}
+}
+
+func TestRestoreImportedStartFalse(t *testing.T) {
+	_, d, wc := restoreNode(t)
+	resp, err := wc.RestoreImported(context.Background(), "acme-web", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range d.deploys {
+		if req.DesiredState != "stopped" {
+			t.Fatalf("%s created with desired_state %q, want stopped", req.Name, req.DesiredState)
+		}
+	}
+	for _, c := range resp.Components {
+		if c.DesiredState != "Stopped" || c.Phase != "Exited" {
+			t.Fatalf("%s is %s/%s", c.Name, c.DesiredState, c.Phase)
+		}
+	}
+}
+
+func TestRestoreImportedPartialFailureRetry(t *testing.T) {
+	w, d, wc := restoreNode(t)
+	ctx := context.Background()
+	d.failOnce = "web"
+
+	_, err := wc.RestoreImported(ctx, "acme-web", true)
+	if err == nil {
+		t.Fatal("want the app's failure")
+	}
+	if countRows(t, w.db, &ImportedComponent{}) != 2 {
+		t.Fatal("pending specs dropped on failure")
+	}
+	if tr, _ := wc.GetTarget(ctx, "acme-web"); !tr.RestorePending {
+		t.Fatal("restore_pending false after a failure")
+	}
+	// Stop the service, to show a retry does not start what an earlier run
+	// made (start=true creates; it does not start).
+	d.mu.Lock()
+	d.comps[0].Phase, d.comps[0].DesiredState = "Exited", "Stopped"
+	d.mu.Unlock()
+
+	resp, err := wc.RestoreImported(ctx, "acme-web", true)
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if len(d.deploys) != 2 || d.deploys[1].Name != "web" {
+		t.Fatalf("retry deploys = %+v, want only the app added", d.deploys)
+	}
+	if c := resp.Components[0]; c.Action != watcherclient.RestoreActionAlreadyPresent || c.DesiredState != "Stopped" {
+		t.Fatalf("service = %+v, want already_present and still stopped", c)
+	}
+	if c := resp.Components[1]; c.Action != watcherclient.RestoreActionCreated {
+		t.Fatalf("app = %+v", c)
+	}
+}
+
+func TestRestoreImportedConflicts(t *testing.T) {
+	t.Run("component that is not ours", func(t *testing.T) {
+		w, d, wc := restoreNode(t)
+		d.comps = []client.ComponentResponse{{ID: "x1", Namespace: acmeNS, Name: "web", Image: "web:v2", Phase: "Running"}}
+		_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if watcherclient.StatusCode(err) != http.StatusConflict {
+			t.Fatalf("err = %v, want 409", err)
+		}
+		if len(d.deploys) != 0 || len(d.groups) != 0 {
+			t.Fatal("a refused restore created something")
+		}
+		if countRows(t, w.db, &ImportedComponent{}) != 2 {
+			t.Fatal("pending specs touched")
+		}
+	})
+	t.Run("ours but another image", func(t *testing.T) {
+		w, d, wc := restoreNode(t)
+		d.failOnce = "web"
+		_, _ = wc.RestoreImported(context.Background(), "acme-web", true)
+		// The service this restore created has since been replaced.
+		d.mu.Lock()
+		d.comps[0].Image = "postgres:17"
+		d.mu.Unlock()
+		_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if watcherclient.StatusCode(err) != http.StatusConflict {
+			t.Fatalf("err = %v, want 409", err)
+		}
+		if len(d.deploys) != 1 || countRows(t, w.db, &ImportedComponent{}) != 2 {
+			t.Fatal("a refused retry changed something")
+		}
+	})
+	t.Run("quota hold", func(t *testing.T) {
+		w, d, wc := restoreNode(t)
+		w.db.Model(&Target{}).Where("name = ?", "acme-web").Update("quota_hold", "over plan")
+		_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if watcherclient.StatusCode(err) != http.StatusConflict || len(d.deploys) != 0 {
+			t.Fatalf("err = %v deploys=%d, want 409 and nothing", err, len(d.deploys))
+		}
+	})
+	t.Run("building", func(t *testing.T) {
+		w, _, wc := restoreNode(t)
+		w.db.Model(&Target{}).Where("name = ?", "acme-web").Update("last_build_status", BuildStatusBuilding)
+		_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if watcherclient.StatusCode(err) != http.StatusLocked {
+			t.Fatalf("err = %v, want 423", err)
+		}
+	})
+	t.Run("never imported", func(t *testing.T) {
+		w, _, wc := restoreNode(t)
+		w.db.Create(&Target{Name: "plain", ComponentName: "plain", DeploySpec: `{"namespace":"globex--prod"}`})
+		_, err := wc.RestoreImported(context.Background(), "plain", true)
+		if watcherclient.StatusCode(err) != http.StatusConflict {
+			t.Fatalf("err = %v, want 409", err)
+		}
+		if _, err := wc.RestoreImported(context.Background(), "nope", true); watcherclient.StatusCode(err) != http.StatusNotFound {
+			t.Fatalf("unknown target: %v, want 404", err)
+		}
+	})
+}
+
+func TestImportedComponentsDeletedWithTarget(t *testing.T) {
+	w, _, _ := restoreNode(t)
+	if err := deleteTargetWithHistory(w.db, "acme-web"); err != nil {
+		t.Fatal(err)
+	}
+	if countRows(t, w.db, &ImportedComponent{}) != 0 {
+		t.Fatal("pending specs outlived their target")
+	}
+
+	// The stack path deletes them too.
+	w.db.Create(&Target{Name: "s-p", ComponentName: "p", StackName: "s"})
+	w.db.Create(&ImportedComponent{TargetName: "s-p", Spec: "{}"})
+	if err := deleteStackTargetsWithHistory(w.db, "s"); err != nil {
+		t.Fatal(err)
+	}
+	if countRows(t, w.db, &ImportedComponent{}) != 0 {
+		t.Fatal("pending specs outlived their stack target")
+	}
+}
+
+// The app is not created until its service is ready: a database that never
+// comes up stops the restore before the app, and the restore can be retried.
+func TestRestoreImportedWaitsForServices(t *testing.T) {
+	w, d, wc := restoreNode(t)
+	d.neverReady = "web-db"
+	_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+	if err == nil || !strings.Contains(err.Error(), "gave up") {
+		t.Fatalf("err = %v, want the service's failure", err)
+	}
+	if len(d.deploys) != 1 || d.deploys[0].Name != "web-db" {
+		t.Fatalf("deploys = %+v, want only the service", d.deploys)
+	}
+	if countRows(t, w.db, &ImportedComponent{}) != 2 {
+		t.Fatal("pending specs dropped")
+	}
+}

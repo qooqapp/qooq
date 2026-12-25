@@ -186,6 +186,15 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: >
+            `previous_image` or `desired_state` was set and a component with
+            this name already exists (they apply only on create), or a
+            requested host port is taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "413":
@@ -1171,6 +1180,22 @@ components:
             back, not routed.
         health_check:
           $ref: "#/components/schemas/HealthCheckSpec"
+        previous_image:
+          type: string
+          description: >
+            Create-only. Seeds the new component's `previous_image`, so a
+            rollback has something to go back to (recreating a component that
+            already had a history elsewhere). An upsert that would replace an
+            existing component is refused with 409 when this is set.
+        desired_state:
+          type: string
+          enum: [running, stopped]
+          description: >
+            Create-only, case-insensitive. `stopped` creates the container
+            without starting it (desired_state Stopped, phase Exited); a later
+            start runs it. Empty or `running` is the ordinary deploy. An
+            upsert that would replace an existing component is refused with
+            409 when this is set.
       required: [name, image]
 
     ComponentResponse:
@@ -1188,6 +1213,11 @@ components:
           type: string
         image:
           type: string
+        command:
+          type: array
+          items:
+            type: string
+          description: The command override, absent when the image's own entrypoint runs.
         phase:
           type: string
           description: Runtime-neutral lifecycle phase. `Reserved` only appears in /v1/reservations answers.

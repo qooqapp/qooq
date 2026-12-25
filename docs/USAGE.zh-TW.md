@@ -1194,6 +1194,33 @@ qooqd 標記身分，容器會多打一個 `qooq.instance=NAME` label。不同 i
 > **完全視而不見**（不接管、不重啟、連 orphan warn 都沒有）。要遷移：換身分前先
 > `component rm` 舊容器、換完重新 deploy；或干脆從一開始就決定好 instance 名稱不再改。
 
+### 把一個帳號搬到另一台節點
+
+共用節點用：`qooq-watcher migrate` 把一個帳號（`<account>--<ns>` 的 namespace）在 watcher 裡的狀態搬到另一台機器的
+watcher。它在節點上執行，讀的是 watcher 自己的設定（`QOOQ_WATCHER_*`、`config.yaml`），也是帶秘密的資料（服務密碼、clone
+憑證、input 值、namespace secret）離開 watcher 的唯一途徑——沒有任何 endpoint 會回傳它們。兩台 watcher 的 secret key
+可以不同：bundle 用你選的密語加密（至少 16 字元，stdin 第一行或 `--passphrase-file`），來源端用來源的 key 解開、目的端用目的端的 key 重新加密。
+
+```bash
+# 來源節點
+qooq-watcher migrate images --account acme          # 給 docker save 用的 image（目前版＋上一版）
+qooq-watcher migrate export --account acme --out acme.bundle < passphrase.txt
+# 目的節點：資料目錄已複製到相同路徑、image 已 docker load
+qooq-watcher migrate import acme.bundle < passphrase.txt
+curl -X PUT  .../v1/targets/acme-web/quota-hold -d '{"reason":""}'           # restore 也是部署：hold 會擋
+curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # 依存下的 spec 重建，不 build
+```
+
+- export 在帳號沒有 target 或有 stack 擁有的 target 時拒絕；任何解不開的值會讓它失敗並指出 target 與欄位。帳號 namespace
+  裡沒有 target 擁有的 component 會列出並略過。
+- import 全有或全無：任一 target 名稱或 namespace secret 已存在就拒絕。匯入的 target 是 `deploy_paused`，並保留原本的
+  `quota_hold`（沒有就設成 `migrating`），所以不會自己部署；`last_commit`、部署歷史、最後一次 build log 都保留。目的端沒設
+  secret key 時，除非 `--allow-plaintext` 否則拒絕。它不 build，也不連 qooqd。
+- `restore-imported` 先建服務（`start` 為 true 時逐一等到 ready）再建 app，用的是來源端的 image 與上一版 image（所以
+  rollback 照常可用）。`start: false` 建好但不啟動。可以重複呼叫：完成後回 `already_restored`；部分失敗後只建還缺的。同名但不是它建的
+  component 回 409。target 上的 `restore_pending` 表示是否還待執行。
+- 部署當下烘進 env 的位址仍指向來源節點；用 `qooq watch redeploy --stale-addr` 更新。
+
 ## 常見問題
 
 - **Windows 原生的 Claude Code／Cursor 用不了 skill？** → skill 的腳本是 bash，要在 WSL2 裡跑 agent

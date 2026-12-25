@@ -241,6 +241,9 @@ func deleteTargetWithHistory(db *gorm.DB, name string) error {
 		if err := deleteTargetByName(tx, name); err != nil {
 			return err
 		}
+		if err := deleteImportedComponents(tx, name); err != nil {
+			return err
+		}
 		return deleteDeployHistory(tx, name)
 	})
 }
@@ -254,6 +257,9 @@ func deleteStackTargetsWithHistory(db *gorm.DB, stack string) error {
 			return err
 		}
 		if err := tx.Where("stack_name = ?", stack).Delete(&Target{}).Error; err != nil {
+			return err
+		}
+		if err := deleteImportedComponents(tx, names...); err != nil {
 			return err
 		}
 		return deleteDeployHistory(tx, names...)

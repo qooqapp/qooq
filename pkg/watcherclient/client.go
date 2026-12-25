@@ -608,6 +608,20 @@ func (c *Client) SetQuotaHold(ctx context.Context, name, reason string) error {
 	return c.do(ctx, http.MethodPut, "/v1/targets/"+url.PathEscape(name)+"/quota-hold", map[string]string{"reason": reason}, nil)
 }
 
+// RestoreImported recreates an imported target's components on this node's
+// qooqd from the specs the import stored, with the images they ran before —
+// nothing is cloned or built. Safe to call again: a finished restore answers
+// RestoreStatusAlreadyRestored, and one that failed part way creates only
+// what is still missing.
+func (c *Client) RestoreImported(ctx context.Context, name string, start bool) (*RestoreImportedResponse, error) {
+	var out RestoreImportedResponse
+	if err := c.do(ctx, http.MethodPost, "/v1/targets/"+url.PathEscape(name)+"/restore-imported",
+		RestoreImportedRequest{Start: start}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PutSecret stores (or replaces) a secret in a namespace's store, where
 // ${secret.NAME} in that namespace's manifests resolves it. The value is never
 // returned by any endpoint afterwards.

@@ -81,6 +81,15 @@ type DeployRequest struct {
 	Domain        string            `json:"domain,omitempty"` // public hostname; the one-host shorthand for Ingress.Hosts
 	Ingress       *IngressSpec      `json:"ingress,omitempty"`
 	HealthCheck   *HealthCheckSpec  `json:"health_check,omitempty"`
+
+	// PreviousImage and DesiredState apply only when the request CREATES the
+	// component; an upsert that would replace an existing one is refused
+	// with 409 when either is set. They recreate a component that already
+	// had a history elsewhere: PreviousImage seeds what rollback goes back
+	// to, and DesiredState "stopped" creates the container without starting
+	// it. Empty DesiredState (or "running") is the ordinary deploy.
+	PreviousImage string `json:"previous_image,omitempty"`
+	DesiredState  string `json:"desired_state,omitempty"`
 }
 
 // IngressSpec refines how a reverse proxy exposes a component. Every field is
@@ -110,14 +119,17 @@ type ComponentResponse struct {
 	Name      string `json:"name"`
 	// ContainerName is the engine-level name ("<namespace>_<name>", or just
 	// the name when unnamespaced) — what `docker ps` shows.
-	ContainerName string     `json:"container_name,omitempty"`
-	Image         string     `json:"image"`
-	Phase         string     `json:"phase"`
-	ContainerID   string     `json:"container_id,omitempty"`
-	ExitCode      int        `json:"exit_code"`
-	CrashCount    int        `json:"crash_count"`
-	GroupID       string     `json:"group_id,omitempty"`
-	Ports         []PortSpec `json:"ports,omitempty"`
+	ContainerName string `json:"container_name,omitempty"`
+	Image         string `json:"image"`
+	// Command is the spec's command override, empty when the image's own
+	// entrypoint runs. Reported so a component can be recreated exactly.
+	Command     []string   `json:"command,omitempty"`
+	Phase       string     `json:"phase"`
+	ContainerID string     `json:"container_id,omitempty"`
+	ExitCode    int        `json:"exit_code"`
+	CrashCount  int        `json:"crash_count"`
+	GroupID     string     `json:"group_id,omitempty"`
+	Ports       []PortSpec `json:"ports,omitempty"`
 	// Endpoints are ready-to-open URLs for the published host ports, composed
 	// by the daemon from its advertise host — so a client never has to guess
 	// what address this machine is reachable on. Empty when the component

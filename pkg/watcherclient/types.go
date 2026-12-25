@@ -119,8 +119,12 @@ type TargetResponse struct {
 	DeployPaused bool `json:"deploy_paused,omitempty"`
 	// QuotaHold is why the target may not deploy because its account is over
 	// a plan limit; empty when it may. Set and cleared by the external manager.
-	QuotaHold   string     `json:"quota_hold,omitempty"`
-	LastBuildAt *time.Time `json:"last_build_at,omitempty"`
+	QuotaHold string `json:"quota_hold,omitempty"`
+	// RestorePending is true on a target brought in by `qooq-watcher migrate
+	// import` whose components have not been recreated on this node yet
+	// (POST /v1/targets/{name}/restore-imported does that).
+	RestorePending bool       `json:"restore_pending,omitempty"`
+	LastBuildAt    *time.Time `json:"last_build_at,omitempty"`
 	// BuildStartedAt is when the current or most recent build began. Absent on
 	// a target that has not built since this field existed, which is why a
 	// caller must treat nil as "unknown" rather than as a zero duration.
@@ -420,4 +424,50 @@ type UploadSourceResponse struct {
 type VersionResponse struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
+}
+
+// RestoreImportedRequest is the body of POST /v1/targets/{name}/restore-imported.
+//
+// Start false recreates every component without starting it (desired state
+// stopped); true starts each one, services first, waiting for each service to
+// be ready before the app.
+type RestoreImportedRequest struct {
+	Start bool `json:"start"`
+}
+
+// Restore outcomes (RestoreImportedResponse.Status).
+const (
+	// RestoreStatusRestored: this call recreated (some of) the components.
+	RestoreStatusRestored = "restored"
+	// RestoreStatusAlreadyRestored: an earlier call finished the job; nothing
+	// was done. A re-run of a caller's state machine lands here.
+	RestoreStatusAlreadyRestored = "already_restored"
+)
+
+// Restored component actions (RestoredComponent.Action).
+const (
+	RestoreActionCreated = "created"
+	// RestoreActionAlreadyPresent: an earlier, partly failed call of this
+	// same restore created it; it was left exactly as it is — not started,
+	// even when Start is true and it is stopped.
+	RestoreActionAlreadyPresent = "already_present"
+)
+
+// RestoreImportedResponse is the 200 body of the restore endpoint.
+type RestoreImportedResponse struct {
+	Status     string              `json:"status"`
+	Components []RestoredComponent `json:"components,omitempty"`
+}
+
+// RestoredComponent is one component of a restore, in the order handled.
+type RestoredComponent struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	ID        string `json:"id"`
+	// Role is "service" or "app".
+	Role         string `json:"role"`
+	Image        string `json:"image"`
+	Action       string `json:"action"`
+	Phase        string `json:"phase,omitempty"`
+	DesiredState string `json:"desired_state,omitempty"`
 }

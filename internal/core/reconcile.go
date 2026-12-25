@@ -363,6 +363,12 @@ func (s *Service) reconcileAdopt(id string, cs runtime.ContainerStatus, sawCID s
 	if phase == runtime.PhaseCreating && fresh.Status.Phase == runtime.PhaseFailed {
 		phase = runtime.PhaseFailed
 	}
+	// The other way to have a container that was created and never started:
+	// one created on purpose with DesiredState=Stopped (CreateOptions.Stopped).
+	// Nothing is in progress there either; it is stopped, which reads Exited.
+	if phase == runtime.PhaseCreating && fresh.Status.DesiredState == DesiredStopped {
+		phase = runtime.PhaseExited
+	}
 	if fresh.Status.Phase == phase && fresh.Status.ContainerID == string(cs.ID) {
 		return false, false, nil
 	}

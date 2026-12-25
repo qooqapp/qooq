@@ -7,6 +7,13 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 - `qooq skill install --force` removes files an earlier install wrote that the skill no longer ships. It keeps a list
   of what it wrote (`.qooq-installed`); files you added to the skill directory are never touched.
+- `qooq-watcher migrate images|export|import` moves one account's watcher state to a watcher on another node,
+  including the values no endpoint returns (service passwords, clone credentials, input values, namespace secrets),
+  in a passphrase-encrypted bundle; the two watchers may use different secret keys. Import is all or nothing and
+  leaves the targets paused and held. `POST /v1/targets/{name}/restore-imported` then recreates the components from
+  the stored specs with the same images, no build, and can be called again safely; targets show `restore_pending`.
+- qooqd: deploy and upsert accept `previous_image` and `desired_state: "stopped"`, honoured only when the call creates
+  the component (an upsert that would replace one answers 409). Components report their `command`.
 
 ## v0.8.11 — 2026-12-24
 

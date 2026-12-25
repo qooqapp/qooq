@@ -284,6 +284,13 @@ type Target struct {
 
 	NextCheckAt time.Time `json:"-"`
 
+	// RestoredAt is when POST /v1/targets/{name}/restore-imported finished
+	// recreating this imported target's components (migrate.go). It is what
+	// tells "already restored" (answer 200 again, the caller may be re-running
+	// its steps) from "never imported" (409) once the pending specs are gone.
+	// Nil on every target that was not imported, and cleared by an import.
+	RestoredAt *time.Time `json:"-"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 

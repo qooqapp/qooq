@@ -42,6 +42,12 @@ func main() {
 			return
 		}
 	}
+	// A subcommand rather than a flag for the same reason: its arguments say
+	// what to do, never where configuration comes from — it reads exactly the
+	// configuration the service does (migrate.go).
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		os.Exit(runMigrate(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 
 	// Default gin to release mode (quiet, no debug warnings) for a production
 	// sidecar, but respect an explicit GIN_MODE if the operator set one.
@@ -89,12 +95,19 @@ func main() {
 	// priority over any default, since viper resolves env before defaults.
 	viper.SetDefault("http.host", defaultHTTPHost)
 	viper.SetDefault("http.port", defaultHTTPPort)
+	applyDBDefaults(dbScope)
+
+	app.Run()
+}
+
+// applyDBDefaults stamps the watcher's own database default over the
+// connector's. Must run after fx.New() and before the app starts (see above);
+// shared with the migrate command so both open the same file.
+func applyDBDefaults(dbScope string) {
 	// Only meaningful for the sqlite driver; postgres has no path. Guarded so
 	// a postgres deployment does not get a stray sqlite.path default that
 	// reads as "it is also opening a file somewhere".
 	if dbScope == "sqlite" {
 		viper.SetDefault("sqlite.path", defaultDBPath)
 	}
-
-	app.Run()
 }

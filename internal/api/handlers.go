@@ -108,7 +108,12 @@ func (h *handlers) deploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	comp, err := h.svc.Deploy(r.Context(), specFromRequest(req))
+	opts, err := createOptionsFromRequest(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	comp, err := h.svc.DeployWith(r.Context(), specFromRequest(req), opts)
 	if err != nil {
 		h.writeComponentErr(w, err)
 		return
@@ -131,7 +136,12 @@ func (h *handlers) upsertComponent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	comp, created, err := h.svc.Upsert(r.Context(), specFromRequest(req))
+	opts, err := createOptionsFromRequest(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	comp, created, err := h.svc.UpsertWith(r.Context(), specFromRequest(req), opts)
 	if err != nil {
 		h.writeComponentErr(w, err)
 		return
@@ -748,6 +758,7 @@ func (h *handlers) toResponseAmong(c *core.Component, all []*core.Component) cli
 		Name:             c.Spec.Name,
 		ContainerName:    core.ContainerName(c.Spec),
 		Image:            c.Spec.Image,
+		Command:          c.Spec.Command,
 		Phase:            string(c.Status.Phase),
 		ContainerID:      c.Status.ContainerID,
 		ExitCode:         c.Status.LastExitCode,
@@ -861,6 +872,21 @@ func specFromRequest(req client.DeployRequest) core.ComponentSpec {
 	}
 }
 
+// createOptionsFromRequest reads the create-only fields of a deploy body.
+// desired_state accepts "running"/"stopped" in any case (the response spells
+// them "Running"/"Stopped", and a caller copying one back must not be refused).
+func createOptionsFromRequest(req client.DeployRequest) (core.CreateOptions, error) {
+	opts := core.CreateOptions{PreviousImage: req.PreviousImage}
+	switch strings.ToLower(req.DesiredState) {
+	case "", "running":
+	case "stopped":
+		opts.Stopped = true
+	default:
+		return opts, fmt.Errorf("desired_state must be \"running\" or \"stopped\", got %q", req.DesiredState)
+	}
+	return opts, nil
+}
+
 // fromIngressSpec converts the wire DTO into the core domain type.
 func fromIngressSpec(in *client.IngressSpec) *core.IngressSpec {
 	if in == nil {
@@ -910,7 +936,7 @@ func (h *handlers) writeComponentErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 	case errors.Is(err, core.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
-	case errors.Is(err, core.ErrNameConflict):
+	case errors.Is(err, core.ErrNameConflict), errors.Is(err, core.ErrCreateOnlyOption):
 		writeErr(w, http.StatusConflict, err)
 	case errors.Is(err, core.ErrInvalidRestartPolicy):
 		writeErr(w, http.StatusBadRequest, err)

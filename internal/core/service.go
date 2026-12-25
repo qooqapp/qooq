@@ -645,11 +645,50 @@ func (s *Service) resolveAutoPortsFor(spec ComponentSpec, prev *Component) (Comp
 
 // Deploy creates a component, creates+starts its container, and persists state.
 func (s *Service) Deploy(ctx context.Context, spec ComponentSpec) (*Component, error) {
+	return s.DeployWith(ctx, spec, CreateOptions{})
+}
+
+// CreateOptions carry what only means something when a component is first
+// created: the status a brand-new record starts with.
+//
+// They exist for one caller, recreating a component that already had a life on
+// another machine (the watcher's restore of an imported target). Without them
+// a recreated component starts with no previous version, so the first rollback
+// on the new machine has nothing to go back to, and one that was stopped on the
+// old machine would be started just to be stopped again — a database that was
+// deliberately down would run against its data for a moment.
+//
+// Status is otherwise only ever written by qooqd itself, which is why these are
+// not spec fields: a spec is what to run, these are a starting point for state
+// the daemon owns from then on.
+type CreateOptions struct {
+	// PreviousImage seeds Status.PreviousImage, so Rollback has a target.
+	PreviousImage string
+	// Stopped creates the container without starting it, with
+	// DesiredState=Stopped. A later Start runs it.
+	Stopped bool
+}
+
+func (o CreateOptions) zero() bool { return o == CreateOptions{} }
+
+// ErrCreateOnlyOption refuses CreateOptions on an Upsert that would replace an
+// existing component.
+//
+// Rejected rather than ignored: a replace already has its own answer for both
+// (the replaced image becomes PreviousImage, and a replace always starts), so
+// honouring them there would rewrite a live component's history, and ignoring
+// them would tell a caller that asked for a stopped component that it got one
+// while a container was started. Nothing is touched when this is returned.
+var ErrCreateOnlyOption = errors.New("previous_image and desired_state apply only when the component is created; a component with this name already exists")
+
+// DeployWith is Deploy with CreateOptions. Deploy only ever creates, so the
+// options always apply (a name already in use is ErrNameConflict as usual).
+func (s *Service) DeployWith(ctx context.Context, spec ComponentSpec, opts CreateOptions) (*Component, error) {
 	spec, err := validateSpec(spec)
 	if err != nil {
 		return nil, err
 	}
-	return s.createComponent(ctx, withTenantNetwork(spec))
+	return s.createComponent(ctx, withTenantNetwork(spec), opts)
 }
 
 // validateSpec applies the same request-time validation/normalization Deploy
@@ -707,17 +746,22 @@ func withTenantNetwork(spec ComponentSpec) ComponentSpec {
 // reserve its name, create+start its container. Used by Deploy directly and
 // by Upsert when no existing component owns the requested name. spec must
 // already be validated/normalized by validateSpec.
-func (s *Service) createComponent(ctx context.Context, spec ComponentSpec) (*Component, error) {
+func (s *Service) createComponent(ctx context.Context, spec ComponentSpec, opts CreateOptions) (*Component, error) {
 	id := newID()
 	lock := s.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
 
 	now := time.Now()
+	desired := DesiredRunning
+	if opts.Stopped {
+		desired = DesiredStopped
+	}
 	comp := &Component{
-		ID:        id,
-		Spec:      spec,
-		Status:    ComponentStatus{Phase: runtime.PhasePending, DesiredState: DesiredRunning},
+		ID:   id,
+		Spec: spec,
+		Status: ComponentStatus{Phase: runtime.PhasePending, DesiredState: desired,
+			PreviousImage: opts.PreviousImage},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -725,6 +769,13 @@ func (s *Service) createComponent(ctx context.Context, spec ComponentSpec) (*Com
 		return nil, err
 	}
 
+	if opts.Stopped {
+		if err := s.createStopped(ctx, comp); err != nil {
+			return nil, err
+		}
+		s.log.Info("created component without starting it", "id", id, "name", spec.Name, "container", comp.Status.ContainerID)
+		return comp, nil
+	}
 	if err := s.createAndStart(ctx, comp); err != nil {
 		return nil, err
 	}
@@ -763,6 +814,13 @@ func (s *Service) findIDByName(namespace, name string) (string, error) {
 // is caught (ErrNotFound) and falls back to createComponent — deployMu is
 // never held while a per-id lock is held (or vice versa).
 func (s *Service) Upsert(ctx context.Context, spec ComponentSpec) (comp *Component, created bool, err error) {
+	return s.UpsertWith(ctx, spec, CreateOptions{})
+}
+
+// UpsertWith is Upsert with CreateOptions, which apply only on the create
+// path; on the replace path they are refused with ErrCreateOnlyOption before
+// anything is changed.
+func (s *Service) UpsertWith(ctx context.Context, spec ComponentSpec, opts CreateOptions) (comp *Component, created bool, err error) {
 	spec, err = validateSpec(spec)
 	if err != nil {
 		return nil, false, err
@@ -774,15 +832,18 @@ func (s *Service) Upsert(ctx context.Context, spec ComponentSpec) (comp *Compone
 		return nil, false, err
 	}
 	if existingID == "" {
-		comp, err := s.createComponent(ctx, spec)
+		comp, err := s.createComponent(ctx, spec, opts)
 		return comp, true, err
+	}
+	if !opts.zero() {
+		return nil, false, fmt.Errorf("%w (component %s)", ErrCreateOnlyOption, existingID)
 	}
 
 	comp, err = s.replaceComponent(ctx, existingID, spec)
 	if errors.Is(err, ErrNotFound) {
 		// Removed between the name scan and taking the per-id lock: the name
 		// is free again, so this is really a create.
-		comp, err := s.createComponent(ctx, spec)
+		comp, err := s.createComponent(ctx, spec, opts)
 		return comp, true, err
 	}
 	return comp, false, err
@@ -915,6 +976,44 @@ func (s *Service) Logs(ctx context.Context, id string, opts runtime.LogOptions) 
 // (crash/drift recreation), so there is exactly one place that issues
 // CreateContainer+StartContainer. The caller must hold comp's per-id lock.
 func (s *Service) createAndStart(ctx context.Context, comp *Component) error {
+	cid, err := s.createContainerFor(ctx, comp)
+	if err != nil {
+		return err
+	}
+	if err := s.rt.StartContainer(ctx, cid); err != nil {
+		wrapped := fmt.Errorf("start container: %w", err)
+		s.markFailed(comp, wrapped)
+		return wrapped
+	}
+
+	comp.Status.Phase = runtime.PhaseRunning
+	comp.Status.LastError = ""
+	// Stamped on every successful start, so a redeploy is what clears a stale
+	// address — which is exactly the action the staleness flag asks for.
+	comp.Status.AdvertiseHost = s.CurrentAdvertiseHost()
+	comp.Status.StartedAt = time.Now()
+	comp.UpdatedAt = time.Now()
+	return s.store.SaveComponent(comp)
+}
+
+// createStopped is createAndStart without the start: the container exists, so
+// a later Start (which needs one) runs it, and the record says Exited with
+// DesiredState=Stopped, which every control loop already leaves alone. The
+// caller must hold comp's per-id lock.
+func (s *Service) createStopped(ctx context.Context, comp *Component) error {
+	if _, err := s.createContainerFor(ctx, comp); err != nil {
+		return err
+	}
+	comp.Status.Phase = runtime.PhaseExited
+	comp.Status.LastError = ""
+	comp.UpdatedAt = time.Now()
+	return s.store.SaveComponent(comp)
+}
+
+// createContainerFor builds the neutral spec and creates (but does not start)
+// the container, recording its id on comp. Failures are recorded with
+// markFailed. The caller must hold comp's per-id lock.
+func (s *Service) createContainerFor(ctx context.Context, comp *Component) (runtime.ContainerID, error) {
 	// Recorded on the spec, like a resolved auto port: a stored component
 	// says where it is actually published.
 	comp.Spec.Ports = s.withPublishIP(comp.Spec.Ports)
@@ -986,7 +1085,7 @@ func (s *Service) createAndStart(ctx context.Context, comp *Component) error {
 		if err := s.rt.EnsureNetwork(ctx, spec.Network, runtime.NetworkOptions{Tenant: tenancy.IsTenant(spec.Namespace)}); err != nil {
 			wrapped := fmt.Errorf("ensure network %s: %w", spec.Network, err)
 			s.markFailed(comp, wrapped)
-			return wrapped
+			return "", wrapped
 		}
 	}
 
@@ -994,7 +1093,7 @@ func (s *Service) createAndStart(ctx context.Context, comp *Component) error {
 	if err != nil {
 		wrapped := fmt.Errorf("create container: %w", err)
 		s.markFailed(comp, wrapped)
-		return wrapped
+		return "", wrapped
 	}
 	comp.Status.ContainerID = string(cid)
 	// A new container has not proved anything yet. Carrying the previous
@@ -1002,21 +1101,7 @@ func (s *Service) createAndStart(ctx context.Context, comp *Component) error {
 	// ready the instant it is created, which is exactly the window this
 	// field exists to close.
 	comp.Status.HealthyAt = time.Time{}
-
-	if err := s.rt.StartContainer(ctx, cid); err != nil {
-		wrapped := fmt.Errorf("start container: %w", err)
-		s.markFailed(comp, wrapped)
-		return wrapped
-	}
-
-	comp.Status.Phase = runtime.PhaseRunning
-	comp.Status.LastError = ""
-	// Stamped on every successful start, so a redeploy is what clears a stale
-	// address — which is exactly the action the staleness flag asks for.
-	comp.Status.AdvertiseHost = s.CurrentAdvertiseHost()
-	comp.Status.StartedAt = time.Now()
-	comp.UpdatedAt = time.Now()
-	return s.store.SaveComponent(comp)
+	return cid, nil
 }
 
 // maxLastErrorBytes caps ComponentStatus.LastError so a pathologically long

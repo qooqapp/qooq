@@ -1204,6 +1204,37 @@ empty string) is the old single-instance behavior, which suits most setups that 
 > **completely blind** to them (it does not adopt them, does not restart them, and does not even emit an orphan warn). To migrate: before changing identity,
 > `component rm` the old containers and redeploy after the change; or decide on the instance name from the start and never change it.
 
+### Moving one account to another node
+
+For a shared node: `qooq-watcher migrate` moves one account's watcher state (`<account>--<ns>` namespaces) to a
+watcher on another machine. It runs on the node itself, reads the watcher's own configuration (`QOOQ_WATCHER_*`,
+`config.yaml`), and is the only way the secret-bearing rows (service passwords, clone credentials, input values,
+namespace secrets) leave a watcher — no endpoint returns them. The two watchers may have different secret keys:
+the bundle is encrypted with a passphrase you choose (at least 16 characters, first line of stdin or
+`--passphrase-file`), decrypted with the source key and re-encrypted with the destination key.
+
+```bash
+# source node
+qooq-watcher migrate images --account acme          # image refs (current + previous) for docker save
+qooq-watcher migrate export --account acme --out acme.bundle < passphrase.txt
+# destination node: data directories copied to the same paths, images docker load-ed
+qooq-watcher migrate import acme.bundle < passphrase.txt
+curl -X PUT  .../v1/targets/acme-web/quota-hold -d '{"reason":""}'           # restore is a deploy: a hold blocks it
+curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # recreate from the stored specs, no build
+```
+
+- Export refuses an account with no targets or with a stack-owned target, and fails (naming target and field) on a
+  value that will not decrypt. Components in the account's namespaces that no target owns are listed and skipped.
+- Import is all or nothing: it refuses when any target name or namespace secret already exists. Imported targets
+  are `deploy_paused` and keep their `quota_hold` (or get `migrating`), so nothing deploys by itself; `last_commit`,
+  history and the last build log are kept. Without a secret key on the destination, import refuses unless
+  `--allow-plaintext`. It builds nothing and does not contact qooqd.
+- `restore-imported` recreates services first (waiting for each to be ready when `start` is true), then the app,
+  with the images and previous images the source had (so rollback works). `start: false` creates them stopped. It
+  can be called again: `already_restored` once done; after a partial failure it creates only what is missing. A
+  component of that name it did not create is a 409. `restore_pending` on the target says whether it is still due.
+- Addresses baked into env at deploy time still name the source node; `qooq watch redeploy --stale-addr` fixes them.
+
 ## FAQ
 
 - **Native Windows Claude Code / Cursor cannot use the skill?** → The skill's scripts are bash, so run the agent inside WSL2

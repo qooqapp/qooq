@@ -469,6 +469,12 @@ components:
           description: >
             Automatic deploys are switched off for this target. What is running
             keeps running, and an explicit trigger still builds.
+        restore_pending:
+          type: boolean
+          description: >
+            The target was brought in by `qooq-watcher migrate import` and its
+            components have not been recreated on this node yet (POST
+            /v1/targets/{name}/restore-imported).
         endpoints:
           type: array
           items:
@@ -1334,6 +1340,106 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/targets/{name}/restore-imported:
+    post:
+      summary: Recreate an imported target's components from the stored specs
+      description: >
+        For a target brought in by `qooq-watcher migrate import`: recreates
+        its components on this node's qooqd from the specs the import stored,
+        services first (each waited on until ready when start is true), then
+        the app — with the exact images the source ran, their previous image
+        (so rollback works here), and nothing cloned or built. last_commit,
+        history and build status are unchanged. deploy_paused does not block
+        it; quota_hold does. Idempotent: after a finished restore it answers
+        200 with status already_restored; after a partly failed one it skips
+        the components that restore created (same namespace, name, image and
+        recorded id) and creates the rest. A skipped component is reported as
+        it is and not started, even with start true.
+      operationId: restoreImported
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                start:
+                  type: boolean
+                  description: >
+                    false creates every component without starting it
+                    (desired state stopped); true starts them.
+      responses:
+        '200':
+          description: Restored now (status restored) or earlier (status already_restored).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [restored, already_restored]
+                  components:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        namespace: {type: string}
+                        name: {type: string}
+                        id: {type: string}
+                        role: {type: string, enum: [service, app]}
+                        image: {type: string}
+                        action: {type: string, enum: [created, already_present]}
+                        phase: {type: string}
+                        desired_state: {type: string}
+        '401':
+          description: Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No target with this name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >
+            quota_hold is set; or the target was never imported; or a
+            component it would create already exists on qooqd and was not
+            created by an earlier restore of this target (nothing is touched).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: Content-Type is not application/json.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: The target is building, or another watcher holds its claim.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: >
+            qooqd failed to create a component or a service never became
+            ready. The specs stay pending; calling again resumes.
           content:
             application/json:
               schema:

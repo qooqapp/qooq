@@ -117,6 +117,7 @@ func (w *Watcher) registerRoutes(r *gin.Engine) {
 	r.GET("/v1/usage/disk", chain(w.handleDiskUsage)...)
 	r.GET("/v1/usage/components", chain(w.handleComponentUsage)...)
 	r.PUT("/v1/targets/:name/quota-hold", chain(w.handleQuotaHold)...)
+	r.POST("/v1/targets/:name/restore-imported", chain(w.handleRestoreImported)...)
 	r.PUT("/v1/targets/:name/manifest", chain(w.handlePutManifest)...)
 	// The body is a tar.gz stream, not JSON, so the JSON-only Content-Type
 	// rule the other writes enforce does not apply (upload.go checks its own).
@@ -415,6 +416,7 @@ func (w *Watcher) handleListTargets(c *gin.Context) {
 		out = append(out, ts[i].toResponse())
 	}
 	w.attachRuntimeState(c.Request.Context(), out)
+	w.attachRestorePending(out)
 	c.JSON(http.StatusOK, out)
 }
 
@@ -431,6 +433,7 @@ func (w *Watcher) handleGetTarget(c *gin.Context) {
 	resp := t.toResponse()
 	one := []TargetResponse{resp}
 	w.attachRuntimeState(c.Request.Context(), one)
+	w.attachRestorePending(one)
 	c.JSON(http.StatusOK, one[0])
 }
 
