@@ -181,5 +181,6 @@ func (w *Watcher) recordImageSuccess(t *Target, newImageRef, digest string) erro
 		return err
 	}
 	w.recordDeploy(t, BuildStatusSuccess, "")
+	w.retireImported(t)
 	return nil
 }

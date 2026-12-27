@@ -846,6 +846,7 @@ func (w *Watcher) recordSuccess(t *Target, headHash string) error {
 		return err
 	}
 	w.recordDeploy(t, BuildStatusSuccess, "")
+	w.retireImported(t)
 	// A target that just built is no longer the broken one the give-up
 	// mechanism exists to stop.
 	if t.StackName == "" {

@@ -1220,7 +1220,8 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # �
   它不 build，也不連 qooqd。
 - `restore-imported` 先建服務（一律啟動並逐一等到 ready）再建 app，用的是來源端的 image 與上一版 image（所以
   rollback 照常可用）。`start: false` 時 app 建好但不啟動、服務照常啟動，跟停掉的 target 一樣（停 target 從不停它的服務）。可以重複呼叫：完成後回 `already_restored`；部分失敗後只建還缺的。同名但不是它建的
-  component 回 409。target 上的 `restore_pending` 表示是否還待執行。
+  component 回 409。target 上的 `restore_pending` 表示是否還待執行；
+  target 建置並部署成功一次也算完成，之後 restore 回 `already_restored`。
 - 部署當下烘進 env 的位址仍指向來源節點。還原的 component 記下的是來源端的 advertise 位址，所以 `component ls` 顯示
   `Running (stale addr)`，用 `qooq watch redeploy --stale-addr` 更新。
 

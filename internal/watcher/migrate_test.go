@@ -967,3 +967,71 @@ func TestRestoreImportedNotRefusedByStaleBuilding(t *testing.T) {
 		t.Fatalf("restore: %v", err)
 	}
 }
+
+// A build and deploy that succeeds on an imported target put its component on
+// this node by another road (control-plane rebuild instead of restore), so the
+// imported specs are retired: restore_pending turns false and a later restore
+// is the already-restored no-op. A failed build retires nothing.
+func TestBuildSuccessRetiresImportedComponents(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		succeed func(w *Watcher, tr *Target) error
+	}{
+		{"source build", func(w *Watcher, tr *Target) error { return w.recordSuccess(tr, "def5678") }},
+		{"image deploy", func(w *Watcher, tr *Target) error { return w.recordImageSuccess(tr, "", "sha256:feed") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, d, wc := restoreNode(t)
+			ctx := context.Background()
+			tr, err := getTargetByName(w.db, "acme-web")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			w.recordFailure(tr, errors.New("build broke"))
+			if got, _ := wc.GetTarget(ctx, "acme-web"); !got.RestorePending {
+				t.Fatal("a failed build cleared restore_pending")
+			}
+			if countRows(t, w.db, &ImportedComponent{}) != 2 {
+				t.Fatal("a failed build dropped the pending specs")
+			}
+
+			if err := tc.succeed(w, tr); err != nil {
+				t.Fatal(err)
+			}
+			if countRows(t, w.db, &ImportedComponent{}) != 0 {
+				t.Fatal("pending specs left after a successful deploy")
+			}
+			if got, _ := wc.GetTarget(ctx, "acme-web"); got.RestorePending {
+				t.Fatal("restore_pending still true after a successful deploy")
+			}
+			resp, err := wc.RestoreImported(ctx, "acme-web", true)
+			if err != nil || resp.Status != watcherclient.RestoreStatusAlreadyRestored {
+				t.Fatalf("restore after the deploy = %+v, %v; want already_restored", resp, err)
+			}
+			if len(d.deploys) != 0 {
+				t.Fatalf("restore created %+v over the deployed version", d.deploys)
+			}
+		})
+	}
+}
+
+// A target that was never imported is untouched by a successful build:
+// restore-imported keeps refusing it as never imported.
+func TestBuildSuccessLeavesNeverImportedAlone(t *testing.T) {
+	w, _, wc := restoreNode(t)
+	tr, _ := getTargetByName(w.db, "acme-web")
+	if err := w.db.Where("target_name = ?", tr.Name).Delete(&ImportedComponent{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.recordSuccess(tr, "def5678"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := getTargetByName(w.db, "acme-web"); got.RestoredAt != nil {
+		t.Fatal("restored_at set on a target with nothing imported")
+	}
+	_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+	if watcherclient.StatusCode(err) != http.StatusConflict {
+		t.Fatalf("err = %v, want the never-imported 409", err)
+	}
+}

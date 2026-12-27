@@ -1235,7 +1235,8 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # re
   with the images and previous images the source had (so rollback works). `start: false` creates the app stopped and
   the services running, as on a stopped target (stopping a target never stops its services). It
   can be called again: `already_restored` once done; after a partial failure it creates only what is missing. A
-  component of that name it did not create is a 409. `restore_pending` on the target says whether it is still due.
+  component of that name it did not create is a 409. `restore_pending` on the target says whether it is still due;
+  a successful build and deploy of the target also ends it, and restore then answers `already_restored`.
 - Addresses baked into env at deploy time still name the source node. Restored components record the source's
   advertise address, so `component ls` shows `Running (stale addr)` and `qooq watch redeploy --stale-addr` fixes them.
 

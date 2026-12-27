@@ -474,7 +474,8 @@ components:
           description: >
             The target was brought in by `qooq-watcher migrate import` and its
             components have not been recreated on this node yet (POST
-            /v1/targets/{name}/restore-imported).
+            /v1/targets/{name}/restore-imported). A successful build and
+            deploy of the target also ends it.
         endpoints:
           type: array
           items:
@@ -1356,7 +1357,8 @@ paths:
         (so rollback works here), and nothing cloned or built. last_commit,
         history and build status are unchanged. deploy_paused does not block
         it; quota_hold does. Idempotent: after a finished restore it answers
-        200 with status already_restored; after a partly failed one it skips
+        200 with status already_restored (as it does once a build and deploy
+        of the target has succeeded); after a partly failed one it skips
         the components that restore created (same namespace, name, image and
         recorded id, or — when the answer to a create was lost — the same
         image and previous image after an attempt was recorded) and creates

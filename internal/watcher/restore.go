@@ -28,7 +28,8 @@ import (
 // other deploy path.
 //
 // Idempotent, because whoever drives a migration may run a step twice:
-//   - after a restore that finished, it answers 200 already_restored and does
+//   - after a restore that finished, or a build and deploy of the target that
+//     succeeded (retireImported), it answers 200 already_restored and does
 //     nothing (RestoredAt tells that apart from a target never imported);
 //   - after one that failed part way, the components it already created —
 //     same namespace, name and image, and the qooqd id it recorded for that
@@ -299,5 +300,39 @@ func (w *Watcher) attachRestorePending(targets []TargetResponse) {
 	pending := w.restorePending(names)
 	for i := range targets {
 		targets[i].RestorePending = pending[targets[i].Name]
+	}
+}
+
+// retireImported is called after a build and deploy of t succeeded. That
+// deploy put t's component on this node, which is what restoring the
+// imported specs was for, so they are dropped and the target is marked
+// restored: restore_pending stops saying true, and a later restore-imported
+// answers already_restored instead of trying to create components older than
+// the ones now running. A target that was never imported has no rows and is
+// left alone, so restore-imported keeps answering 409 for it.
+//
+// Failure is only logged: the deploy happened, and the build must not read
+// as failed because of bookkeeping that a later success retries.
+func (w *Watcher) retireImported(t *Target) {
+	now := time.Now()
+	retired := false
+	err := w.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("target_name = ?", t.Name).Delete(&ImportedComponent{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		retired = true
+		return tx.Model(&Target{}).Where("id = ?", t.ID).Update("restored_at", now).Error
+	})
+	if err != nil {
+		w.log.Warn("could not clear the imported components of a target that has since deployed",
+			zap.String("target", t.Name), zap.Error(err))
+		return
+	}
+	if retired {
+		t.RestoredAt = &now
 	}
 }
