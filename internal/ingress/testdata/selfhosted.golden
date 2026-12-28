@@ -146,7 +146,7 @@
     }
   }
 }
-ports [{"ContainerPort":80,"HostPort":80,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false}]
+ports [{"ContainerPort":80,"HostPort":80,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false,"AutoAssigned":false}]
 == config 1
 {
   "admin": {
@@ -309,7 +309,7 @@ ports [{"ContainerPort":80,"HostPort":80,"Protocol":"","HostIP":"0.0.0.0","AutoH
     }
   }
 }
-ports [{"ContainerPort":18080,"HostPort":18080,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false},{"ContainerPort":443,"HostPort":443,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false}]
+ports [{"ContainerPort":18080,"HostPort":18080,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false,"AutoAssigned":false},{"ContainerPort":443,"HostPort":443,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false,"AutoAssigned":false}]
 == config 2
 {
   "admin": {
@@ -491,4 +491,4 @@ ports [{"ContainerPort":18080,"HostPort":18080,"Protocol":"","HostIP":"0.0.0.0",
     }
   }
 }
-ports [{"ContainerPort":80,"HostPort":80,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false},{"ContainerPort":443,"HostPort":443,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false}]
+ports [{"ContainerPort":80,"HostPort":80,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false,"AutoAssigned":false},{"ContainerPort":443,"HostPort":443,"Protocol":"","HostIP":"0.0.0.0","AutoHost":false,"AutoAssigned":false}]

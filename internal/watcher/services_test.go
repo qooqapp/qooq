@@ -264,6 +264,27 @@ func TestServiceUnchanged(t *testing.T) {
 	}
 }
 
+// A response marks the host ports the daemon chose (auto_assigned). The flag
+// is about where the number came from, not what is published, so it must not
+// make a running service look changed — that would recreate it every sweep.
+func TestServiceUnchangedIgnoresAutoAssigned(t *testing.T) {
+	req := client.DeployRequest{
+		Name: "demo-db", Image: "postgres:16-alpine",
+		Ports: []client.PortSpec{{ContainerPort: 5432, HostPort: 29501}},
+	}
+	running := client.ComponentResponse{
+		Name: "demo-db", Image: "postgres:16-alpine",
+		Ports: []client.PortSpec{{ContainerPort: 5432, HostPort: 29501, AutoAssigned: true}},
+	}
+	if !serviceUnchanged(&running, req) {
+		t.Error("auto_assigned on the response read as a change")
+	}
+	running.Ports[0].HostPort = 29502
+	if serviceUnchanged(&running, req) {
+		t.Error("a different host port read as unchanged")
+	}
+}
+
 // pkg/manifest keeps its own list of service type names so `qooq manifest
 // validate` can check them without a daemon; the definitions live here. The
 // two lists must not drift, or validate passes a type the deploy rejects.

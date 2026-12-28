@@ -433,9 +433,15 @@ With `auto:`, qooqd allocates it, in the range of its `-auto-port-range` (defaul
 host port; the match is on the container port, so reordering or adding ports in the manifest will not disturb existing addresses.
 This is deliberate: **an address that changes is worse than no auto-allocation** — whatever points at the old address (another app's config file,
 a CORS allowlist, a browser bookmark) will break somewhere far from the change.
+The one exception: if that port now belongs to **another** component (for example after the component was moved to
+another node with `restore-imported`, where someone else already holds the number), keeping it would only mean never
+starting, so qooqd picks a new one. It only applies while the component is not running (a running component keeps its
+port, whoever else claims the number), and `restore-imported` only treats the number as movable when the source
+recorded it as `auto_assigned` — a component deployed before its node was upgraded to a qooqd that records the flag
+keeps its port pinned on restore until it is deployed once after the upgrade.
 
 To see which port was allocated, look at the `ports:` and `endpoints:` lines of `qooq component get <name>`. API responses
-always return the actual port, never `auto`. If the range is exhausted it fails explicitly (it does not fall back to a random port).
+always return the actual port, never `auto`; a port qooqd chose is marked `auto_assigned: true`. If the range is exhausted it fails explicitly (it does not fall back to a random port).
 
 The CLI accepts it too: `qooq component deploy --name web --image nginx --port auto:80`.
 

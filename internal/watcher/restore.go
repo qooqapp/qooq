@@ -34,6 +34,9 @@ import (
 //   - after one that failed part way, the components it already created —
 //     same namespace, name and image, and the qooqd id it recorded for that
 //     row — are left exactly as they are and only the rest is created;
+//   - one of those that is Failed with no container (the create was cut off
+//     while qooqd was making it, leaving nothing to restart) is
+//     removed and created again, and reported as created;
 //   - a component it finds that it did not create (another id or another
 //     image) is a 409, and nothing is touched.
 //
@@ -163,6 +166,29 @@ func (w *Watcher) restoreImported(ctx context.Context, t *Target, start bool) (*
 	resp := &watcherclient.RestoreImportedResponse{Status: watcherclient.RestoreStatusRestored}
 	for i, r := range rows {
 		out := watcherclient.RestoredComponent{Namespace: r.Namespace, Name: r.Name, Role: r.Role, Image: r.Image}
+		if cur := existing[i]; cur != nil && cur.ContainerID == "" && cur.Phase == "Failed" {
+			// Ours, but its create never got as far as a container (the
+			// request was cut off while qooqd was creating it): leaving it
+			// would report it present while it stays Failed forever. Failed
+			// only: a Pending or Creating one is a create qooqd is still
+			// working on (a slow pull after our caller gave up), and removing
+			// it would pull the rug from under that call. Only
+			// components recognised as ours get here — a conflict returned
+			// above, before anything was touched.
+			w.log.Info("recreating imported component left without a container",
+				zap.String("target", t.Name), zap.String("component", r.Namespace+"/"+r.Name), zap.String("id", cur.ID))
+			if err := w.client.RemoveComponent(ctx, cur.ID); err != nil && !client.IsNotFound(err) {
+				return nil, http.StatusBadGateway, fmt.Errorf("remove %s/%s left without a container: %w", r.Namespace, r.Name, err)
+			}
+			// Forget the removed id, so a lost answer to the create below is
+			// recognised by the attempt rule rather than taken for a conflict.
+			if err := w.db.Model(&ImportedComponent{}).Where("id = ?", r.ID).
+				Update("created_component_id", "").Error; err != nil {
+				return nil, http.StatusInternalServerError, fmt.Errorf("record removed %s/%s: %w", r.Namespace, r.Name, err)
+			}
+			r.CreatedComponentID = ""
+			existing[i] = nil
+		}
 		if cur := existing[i]; cur != nil {
 			if adopt[i] {
 				if err := w.db.Model(&ImportedComponent{}).Where("id = ?", r.ID).
@@ -253,11 +279,22 @@ func (w *Watcher) restoreRequest(ctx context.Context, c client.ComponentResponse
 		// `qooq watch redeploy --stale-addr` picks it up.
 		AdvertiseHost: c.AdvertiseHost,
 	}
-	// The host port it had, not "auto": anything that was handed this
-	// component's address kept the number, and the auto allocator reuses a
-	// component's own port on its next deploy anyway.
+	// A port the source daemon chose itself (auto_assigned) goes back as
+	// "auto" with the number it had as a preference: anything handed this
+	// component's address keeps it when this node has it free, and when
+	// another account's component already holds it here another is chosen
+	// instead of failing with 409 forever. A pinned port is sent exactly as
+	// it was — a conflict on it stays a conflict. A spec exported by an older
+	// qooqd — or deployed by one before it recorded the flag — has none and
+	// sends the number; if that fails with a port conflict, a later rebuild
+	// still recovers, because a component that is not running gives up a
+	// reused port another live component holds.
 	for _, p := range c.Ports {
-		req.Ports = append(req.Ports, client.PortSpec{ContainerPort: p.ContainerPort, HostPort: p.HostPort, Protocol: p.Protocol})
+		ps := client.PortSpec{ContainerPort: p.ContainerPort, HostPort: p.HostPort, Protocol: p.Protocol}
+		if p.AutoAssigned {
+			ps.AutoHost = true
+		}
+		req.Ports = append(req.Ports, ps)
 	}
 	if !start {
 		req.DesiredState = "stopped"

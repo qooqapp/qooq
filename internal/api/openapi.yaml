@@ -1064,6 +1064,22 @@ components:
           type: string
           description: "\"tcp\" (default) or \"udp\"."
           enum: [tcp, udp]
+        auto_host:
+          type: boolean
+          description: >
+            Request only. Let the daemon choose the host port (written
+            "auto:8080" in a qooq.yaml). A redeploy keeps the port the
+            component already had unless another component now claims it.
+            A host_port sent alongside is a preference: used when nothing
+            claims it and the host has it free, otherwise another port is
+            chosen. Responses always carry the chosen host_port with
+            auto_host false.
+        auto_assigned:
+          type: boolean
+          description: >
+            Response only (ignored in requests). True when host_port was
+            chosen by the daemon for an auto_host request rather than pinned
+            by the spec.
       required: [container_port]
 
     MountSpec:

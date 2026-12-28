@@ -23,7 +23,7 @@ func fixed(host, container int) runtime.PortMapping {
 
 func resolve(t *testing.T, ports, prev []runtime.PortMapping, taken map[int]bool) []runtime.PortMapping {
 	t.Helper()
-	got, err := resolveAutoPorts(ports, prev, taken, testLow, testHigh)
+	got, err := resolveAutoPorts(ports, prev, taken, taken, testLow, testHigh)
 	if err != nil {
 		t.Fatalf("resolveAutoPorts: %v", err)
 	}
@@ -40,10 +40,10 @@ func TestRedeployKeepsTheSamePort(t *testing.T) {
 		t.Fatalf("assigned %d, want a port inside %d-%d", assigned, testLow, testHigh)
 	}
 
-	// Same spec again, now with the component's own previous ports in hand,
-	// and with that port marked taken — which is what the store reports once
-	// the component holds it.
-	again := resolve(t, []runtime.PortMapping{auto(8080)}, first, map[int]bool{assigned: true})
+	// Same spec again, now with the component's own previous ports in hand.
+	// taken never holds the component's own ports (takenHostPorts excludes
+	// it), only other components' — one of those sits right next to it.
+	again := resolve(t, []runtime.PortMapping{auto(8080)}, first, map[int]bool{assigned + 1: true})
 	if again[0].HostPort != assigned {
 		t.Errorf("redeploy moved the port from %d to %d", assigned, again[0].HostPort)
 	}
@@ -53,7 +53,7 @@ func TestRedeployKeepsTheSamePort(t *testing.T) {
 // manifest does not shuffle the addresses of the ones that already existed.
 func TestReuseSurvivesReorderingAndAdditions(t *testing.T) {
 	prev := []runtime.PortMapping{fixed(41010, 8080), fixed(41011, 9090)}
-	got := resolve(t, []runtime.PortMapping{auto(9090), auto(7070), auto(8080)}, prev, map[int]bool{41010: true, 41011: true})
+	got := resolve(t, []runtime.PortMapping{auto(9090), auto(7070), auto(8080)}, prev, nil)
 
 	if got[0].HostPort != 41011 {
 		t.Errorf("9090 moved to %d, want its previous 41011", got[0].HostPort)
@@ -107,7 +107,7 @@ func TestAllocationSkipsPortsOtherComponentsHold(t *testing.T) {
 // Running out is a configuration problem — the range is too small — so it has
 // to say so rather than surfacing as a failed container start.
 func TestExhaustedRangeSaysSo(t *testing.T) {
-	_, err := resolveAutoPorts([]runtime.PortMapping{auto(8080)}, nil, map[int]bool{41000: true}, 41000, 41000)
+	_, err := resolveAutoPorts([]runtime.PortMapping{auto(8080)}, nil, map[int]bool{41000: true}, nil, 41000, 41000)
 	if err == nil {
 		t.Fatal("want an error when the range is full")
 	}
@@ -128,6 +128,50 @@ func TestSpecWithoutAutoIsUntouched(t *testing.T) {
 		if got[i] != in[i] {
 			t.Errorf("port %d changed: %+v -> %+v", i, in[i], got[i])
 		}
+	}
+}
+
+// Every port resolved from AutoHost says so, whether it was reused or newly
+// allocated; a pinned port does not.
+func TestAutoAssignedMarksResolvedPorts(t *testing.T) {
+	prev := []runtime.PortMapping{{HostPort: 41020, ContainerPort: 8080, AutoAssigned: true}}
+	got := resolve(t, []runtime.PortMapping{auto(8080), auto(9090), fixed(41030, 80)}, prev, nil)
+	if got[0].HostPort != 41020 || !got[0].AutoAssigned {
+		t.Errorf("reused port = %+v, want 41020 marked auto-assigned", got[0])
+	}
+	if got[1].HostPort == 0 || !got[1].AutoAssigned {
+		t.Errorf("new port = %+v, want a port marked auto-assigned", got[1])
+	}
+	if got[2] != fixed(41030, 80) {
+		t.Errorf("pinned port changed: %+v", got[2])
+	}
+}
+
+// A port a component had on another node may belong to someone else here.
+// Keeping it would only mean never starting, so reuse gives way to taken.
+func TestReuseSkipsAPortAnotherComponentClaims(t *testing.T) {
+	prev := []runtime.PortMapping{{HostPort: testLow, ContainerPort: 8080, AutoAssigned: true}}
+	got := resolve(t, []runtime.PortMapping{auto(8080)}, prev, map[int]bool{testLow: true})
+	if got[0].HostPort == testLow || got[0].HostPort == 0 {
+		t.Errorf("got %d, want a port other than the claimed %d", got[0].HostPort, testLow)
+	}
+	if !got[0].AutoAssigned {
+		t.Error("replacement port not marked auto-assigned")
+	}
+}
+
+// AutoHost with a HostPort is a preference: used when free (even outside the
+// range), replaced when another component claims it.
+func TestPreferredPortHint(t *testing.T) {
+	outside := freeHostPort(t)
+	hint := runtime.PortMapping{ContainerPort: 8080, HostPort: outside, AutoHost: true}
+	got := resolve(t, []runtime.PortMapping{hint}, nil, nil)
+	if got[0].HostPort != outside || !got[0].AutoAssigned || got[0].AutoHost {
+		t.Errorf("free hint = %+v, want %d auto-assigned", got[0], outside)
+	}
+	got = resolve(t, []runtime.PortMapping{hint}, nil, map[int]bool{outside: true})
+	if got[0].HostPort == outside || got[0].HostPort < testLow || got[0].HostPort > testHigh {
+		t.Errorf("claimed hint = %d, want a port from %d-%d", got[0].HostPort, testLow, testHigh)
 	}
 }
 

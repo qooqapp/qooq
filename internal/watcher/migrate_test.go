@@ -44,8 +44,14 @@ type restoreDaemon struct {
 	// loseOnce creates this component and then answers 500, once: the
 	// answer to a create that worked got lost.
 	loseOnce string
-	starts   []string
-	nextID   int
+	// noContainer makes the next create of this name record a Failed
+	// component with no container: a create cut off mid-way.
+	noContainer string
+	// failRemove makes removing this component id answer 500.
+	failRemove string
+	starts     []string
+	removes    []string
+	nextID     int
 }
 
 func (d *restoreDaemon) start(t *testing.T) *client.Client {
@@ -95,6 +101,7 @@ func (d *restoreDaemon) serve(w http.ResponseWriter, r *http.Request) {
 			ID: fmt.Sprintf("c%d", d.nextID), Namespace: req.Namespace, Name: req.Name, Image: req.Image,
 			Command: req.Command, Env: req.Env, Network: req.Network, GroupID: req.GroupID,
 			PreviousImage: req.PreviousImage, Phase: "Running", DesiredState: "Running",
+			ContainerID: fmt.Sprintf("ctr-c%d", d.nextID), Ports: req.Ports,
 		}
 		if strings.EqualFold(req.DesiredState, "stopped") {
 			c.Phase, c.DesiredState = "Exited", "Stopped"
@@ -103,6 +110,13 @@ func (d *restoreDaemon) serve(w http.ResponseWriter, r *http.Request) {
 			c.Phase, c.RestartExhausted = "Exited", true
 		}
 		c.AdvertiseHost = req.AdvertiseHost
+		if d.noContainer == req.Name {
+			d.noContainer = ""
+			c.Phase, c.ContainerID = "Failed", ""
+			d.comps = append(d.comps, c)
+			reply(500, client.ErrorResponse{Error: "internal error"})
+			return
+		}
 		d.comps = append(d.comps, c)
 		if d.loseOnce == req.Name {
 			d.loseOnce = ""
@@ -117,6 +131,21 @@ func (d *restoreDaemon) serve(w http.ResponseWriter, r *http.Request) {
 				d.comps[i].Phase, d.comps[i].DesiredState = "Running", "Running"
 				d.starts = append(d.starts, d.comps[i].Name)
 				reply(200, d.comps[i])
+				return
+			}
+		}
+		reply(404, client.ErrorResponse{Error: "not found"})
+	case strings.HasPrefix(r.URL.Path, "/v1/components/") && r.Method == http.MethodDelete:
+		id := strings.TrimPrefix(r.URL.Path, "/v1/components/")
+		if id == d.failRemove {
+			reply(500, client.ErrorResponse{Error: "internal error"})
+			return
+		}
+		for i := range d.comps {
+			if d.comps[i].ID == id {
+				d.removes = append(d.removes, id)
+				d.comps = append(d.comps[:i], d.comps[i+1:]...)
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 		}
@@ -166,7 +195,7 @@ func sourceNode(t *testing.T) (*Migrator, *restoreDaemon) {
 				GroupID: "gA", Env: map[string]string{"POSTGRES_PASSWORD": "pw-original"}},
 			{ID: "a2", Namespace: acmeNS, Name: "web", Image: "web:v2", PreviousImage: "web:v1", Phase: "Exited",
 				DesiredState: "Stopped", GroupID: "gA", Command: []string{"serve"}, AdvertiseHost: "10.0.0.1",
-				Ports: []client.PortSpec{{ContainerPort: 8080, HostPort: 19001}}},
+				Ports: []client.PortSpec{{ContainerPort: 8080, HostPort: 19001, AutoAssigned: true}, {ContainerPort: 9090, HostPort: 19500}}},
 			{ID: "a3", Namespace: acmeNS, Name: "stray", Image: "stray:1", Phase: "Running"},
 			{ID: "a4", Namespace: "acme-corp--prod", Name: "web", Image: "other:1", Phase: "Running"},
 		},
@@ -695,8 +724,8 @@ func TestRestoreImportedConflicts(t *testing.T) {
 		if watcherclient.StatusCode(err) != http.StatusConflict {
 			t.Fatalf("err = %v, want 409", err)
 		}
-		if len(d.deploys) != 0 || len(d.groups) != 0 {
-			t.Fatal("a refused restore created something")
+		if len(d.deploys) != 0 || len(d.groups) != 0 || len(d.removes) != 0 {
+			t.Fatal("a refused restore created or removed something")
 		}
 		if countRows(t, w.db, &ImportedComponent{}) != 2 {
 			t.Fatal("pending specs touched")
@@ -1034,4 +1063,110 @@ func TestBuildSuccessLeavesNeverImportedAlone(t *testing.T) {
 	if watcherclient.StatusCode(err) != http.StatusConflict {
 		t.Fatalf("err = %v, want the never-imported 409", err)
 	}
+}
+
+// A port the source daemon chose goes back as auto with its number as a
+// preference; a pinned port goes back exactly as it was.
+func TestRestoreImportedAutoPortIsAPreference(t *testing.T) {
+	_, d, wc := restoreNode(t)
+	if _, err := wc.RestoreImported(context.Background(), "acme-web", true); err != nil {
+		t.Fatal(err)
+	}
+	app := d.deploys[1]
+	if app.Name != "web" || len(app.Ports) != 2 {
+		t.Fatalf("app request = %+v", app)
+	}
+	if p := app.Ports[0]; p != (client.PortSpec{ContainerPort: 8080, HostPort: 19001, AutoHost: true}) {
+		t.Errorf("auto-assigned port sent as %+v, want auto with 19001 preferred", p)
+	}
+	if p := app.Ports[1]; p != (client.PortSpec{ContainerPort: 9090, HostPort: 19500}) {
+		t.Errorf("pinned port sent as %+v, want 19500 exactly", p)
+	}
+}
+
+// A create cut off while qooqd was making it leaves a Failed component with
+// no container. A retry must not call that already present: it removes it
+// and creates it again. Covers both ways a component is recognised as ours.
+func TestRestoreImportedRecreatesComponentWithoutContainer(t *testing.T) {
+	t.Run("adopted after a lost answer", func(t *testing.T) {
+		w, d, wc := restoreNode(t)
+		d.noContainer = "web-db"
+		if _, err := wc.RestoreImported(context.Background(), "acme-web", true); err == nil {
+			t.Fatal("want the interrupted create as an error")
+		}
+		broken := d.comps[0].ID
+		resp, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+		if len(d.removes) != 1 || d.removes[0] != broken {
+			t.Fatalf("removes = %v, want only %s", d.removes, broken)
+		}
+		if c := resp.Components[0]; c.Name != "web-db" || c.Action != watcherclient.RestoreActionCreated || c.Phase != "Running" || c.ID == broken {
+			t.Fatalf("service = %+v, want created again and running", c)
+		}
+		if len(d.comps) != 2 || countRows(t, w.db, &ImportedComponent{}) != 0 {
+			t.Fatalf("components = %+v", d.comps)
+		}
+	})
+	t.Run("recorded id", func(t *testing.T) {
+		_, d, wc := restoreNode(t)
+		d.failOnce = "web"
+		if _, err := wc.RestoreImported(context.Background(), "acme-web", true); err == nil {
+			t.Fatal("want the app's failure")
+		}
+		d.mu.Lock()
+		svc := d.comps[0].ID
+		d.comps[0].ContainerID, d.comps[0].Phase = "", "Failed"
+		d.mu.Unlock()
+		resp, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+		if len(d.removes) != 1 || d.removes[0] != svc || resp.Components[0].Action != watcherclient.RestoreActionCreated {
+			t.Fatalf("removes = %v, service = %+v", d.removes, resp.Components[0])
+		}
+	})
+	t.Run("remove failure is retryable", func(t *testing.T) {
+		w, d, wc := restoreNode(t)
+		d.noContainer = "web-db"
+		_, _ = wc.RestoreImported(context.Background(), "acme-web", true)
+		d.failRemove = d.comps[0].ID
+		_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if watcherclient.StatusCode(err) != http.StatusBadGateway {
+			t.Fatalf("err = %v, want 502", err)
+		}
+		if len(d.deploys) != 1 || countRows(t, w.db, &ImportedComponent{}) != 2 {
+			t.Fatal("a failed remove went on to create")
+		}
+	})
+	t.Run("pending without a container is left to finish", func(t *testing.T) {
+		_, d, wc := restoreNode(t)
+		d.noContainer = "web-db"
+		_, _ = wc.RestoreImported(context.Background(), "acme-web", true)
+		d.mu.Lock()
+		d.comps[0].Phase = "Pending"
+		d.mu.Unlock()
+		resp, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+		if len(d.removes) != 0 {
+			t.Fatalf("removed a component qooqd is still creating: %v", d.removes)
+		}
+		if c := resp.Components[0]; c.Name != "web-db" || c.Action != watcherclient.RestoreActionAlreadyPresent {
+			t.Fatalf("service = %+v, want already_present", c)
+		}
+	})
+	t.Run("conflict without a container is not removed", func(t *testing.T) {
+		_, d, wc := restoreNode(t)
+		d.comps = []client.ComponentResponse{{ID: "x1", Namespace: acmeNS, Name: "web-db", Image: "postgres:16", Phase: "Failed"}}
+		_, err := wc.RestoreImported(context.Background(), "acme-web", true)
+		if watcherclient.StatusCode(err) != http.StatusConflict {
+			t.Fatalf("err = %v, want 409", err)
+		}
+		if len(d.removes) != 0 || len(d.deploys) != 0 {
+			t.Fatalf("removes=%v deploys=%d, want nothing touched", d.removes, len(d.deploys))
+		}
+	})
 }

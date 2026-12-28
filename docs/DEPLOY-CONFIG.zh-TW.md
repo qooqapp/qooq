@@ -427,9 +427,14 @@ host port 是這份 manifest **唯一無法知道的東西**：它屬於那台�
 host port；比對的是 container port，所以你在 manifest 裡重排或新增 port 也不會打亂既有的位址。
 這點是刻意的：**會變的位址比沒有自動配置更糟**——指著舊位址的東西（另一個 app 的設定檔、
 CORS 白名單、瀏覽器書籤）會在離改動很遠的地方壞掉。
+唯一的例外：那個 port 現在屬於**另一個** component（例如用 `restore-imported` 搬到另一個節點，
+那邊已經有人佔著這個號碼），留著它只會永遠起不來，所以 qooqd 會改配一個新的。這只發生在該 component
+沒在跑的時候（正在跑的 component 一律保留自己的 port，不管別人怎麼宣稱）；而 `restore-imported` 只有在來源端
+把號碼記成 `auto_assigned` 時才當成可以換——節點升級到會記這個旗標的 qooqd 之前部署的 component，要在升級後
+再部署過一次，否則還原時 port 仍是寫死的。
 
 配到哪個 port，看 `qooq component get <名字>` 的 `ports:` 與 `endpoints:` 兩行。API 回應
-一律回實際的 port，不會回 `auto`。範圍用完會明確報錯（不會退回隨機 port）。
+一律回實際的 port，不會回 `auto`；qooqd 自己配的 port 會標 `auto_assigned: true`。範圍用完會明確報錯（不會退回隨機 port）。
 
 CLI 也吃：`qooq component deploy --name web --image nginx --port auto:80`。
 

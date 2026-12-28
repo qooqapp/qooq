@@ -105,6 +105,12 @@ type PortMapping struct {
 	// is persisted, so a runtime never has to interpret it and a stored
 	// component always names the port it actually got.
 	AutoHost bool
+	// AutoAssigned records that HostPort was chosen by the daemon from an
+	// AutoHost request rather than pinned by whoever wrote the spec. It is
+	// persisted with the spec so a later deploy — on this node or, after a
+	// migration, on another — knows the number is a preference it may give
+	// up, not a promise it must keep. Runtime adapters ignore it.
+	AutoAssigned bool
 }
 
 // Mount describes one host path made visible inside the container. Source is

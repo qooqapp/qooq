@@ -1219,8 +1219,11 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # �
   secret key 時，除非 `--allow-plaintext` 否則拒絕。匯出時正在 build 的 target 匯入後是 `failed`（那次 build 哪邊都不會跑完）。
   它不 build，也不連 qooqd。
 - `restore-imported` 先建服務（一律啟動並逐一等到 ready）再建 app，用的是來源端的 image 與上一版 image（所以
-  rollback 照常可用）。`start: false` 時 app 建好但不啟動、服務照常啟動，跟停掉的 target 一樣（停 target 從不停它的服務）。可以重複呼叫：完成後回 `already_restored`；部分失敗後只建還缺的。同名但不是它建的
-  component 回 409。target 上的 `restore_pending` 表示是否還待執行；
+  rollback 照常可用）。`start: false` 時 app 建好但不啟動、服務照常啟動，跟停掉的 target 一樣（停 target 從不停它的服務）。可以重複呼叫：完成後回 `already_restored`；部分失敗後只建還缺的，而它建的 component 若從沒拿到容器
+  （qooqd 建到一半呼叫被中斷）會先刪掉再重建。同名但不是它建的 component 回 409，而且完全不動。來源端用 `auto:`
+  配到的 port，在這邊沒人佔時沿用同一個號碼，已被其他 component 佔用就改配一個；明寫的 `host:container` port
+  原樣保留，撞到就是 409。前提是來源端 qooqd 有把那個 port 記成 `auto_assigned`，這是從這一版開始才記的：
+  來源節點升級前部署的 component，要在升級後再部署過一次，否則還原時 port 仍是寫死的。target 上的 `restore_pending` 表示是否還待執行；
   target 建置並部署成功一次也算完成，之後 restore 回 `already_restored`。
 - 部署當下烘進 env 的位址仍指向來源節點。還原的 component 記下的是來源端的 advertise 位址，所以 `component ls` 顯示
   `Running (stale addr)`，用 `qooq watch redeploy --stale-addr` 更新。

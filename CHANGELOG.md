@@ -7,6 +7,19 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 - A successful build and deploy of a target brought in by `migrate import` ends its pending restore:
   `restore_pending` turns false and `restore-imported` answers `already_restored`. A failed build changes nothing.
+- qooqd records which host ports it chose for `auto:` (`auto_assigned: true` on component ports). The flag is
+  recorded when a component is deployed by this release: components deployed before the upgrade do not have it
+  until they are deployed once more. A component that is not running and whose `auto:` port is now held by another
+  running component gets a new port on its next deploy instead of failing with a port conflict forever; a running
+  component always keeps its port. A request may send `auto_host` with a `host_port` as a preferred port. Pinned
+  ports are unchanged.
+- `restore-imported` sends a port marked `auto_assigned` as `auto` with its old number preferred, so a restore onto a
+  node where another account already holds that number picks another port instead of failing with 409. Components
+  deployed before the source node was upgraded carry no flag: their port is restored pinned (a clash is still a 409,
+  which the target's next build and deploy on the destination then recovers from) until they are deployed once
+  after the upgrade.
+- `restore-imported` run again after a call cut off mid-create removes the component it created that has no container
+  and creates it again, instead of reporting it `already_present` while it stays Failed.
 
 ## v0.8.12 — 2026-12-26
 

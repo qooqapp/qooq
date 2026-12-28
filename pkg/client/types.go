@@ -32,6 +32,11 @@ type PortSpec struct {
 	// know — it belongs to the machine, not the code — and picking one by hand
 	// means every app on a host has to be checked against every other.
 	AutoHost bool `json:"auto_host,omitempty"`
+	// AutoAssigned is response-only (ignored in requests): the daemon chose
+	// HostPort for an AutoHost request rather than the spec pinning it. A
+	// request may still send AutoHost together with HostPort, which names a
+	// preferred port the daemon uses when it is free and otherwise replaces.
+	AutoAssigned bool `json:"auto_assigned,omitempty"`
 }
 
 // MountSpec makes a host path visible inside the container. HostPath and

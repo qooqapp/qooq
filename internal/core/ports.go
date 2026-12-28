@@ -62,19 +62,35 @@ func (s *Service) withPublishIP(ports []runtime.PortMapping) []runtime.PortMappi
 	return out
 }
 
-// resolveAutoPorts turns every port marked AutoHost into a concrete host port.
+// resolveAutoPorts turns every port marked AutoHost into a concrete host port,
+// marking it AutoAssigned so the choice can be revisited later.
 //
 // The rule that matters is stability: a component keeps the port it was given.
 // An address that changes on redeploy is worse than no address at all, because
 // everything that referred to it — another app's configuration, a bookmark, a
 // CORS allowlist — keeps pointing at the old one and fails somewhere far from
-// the change. So a port already assigned for the same container port is reused,
-// and allocation only happens for a mapping that has never had one.
+// the change. So, in order:
+//
+//  1. a port already assigned for the same container port is reused — unless
+//     another component that is live (liveOthers) holds it. That happens when
+//     a component arrives with a number chosen on another node; keeping it
+//     would only mean never starting, so it is given up. Only live holders
+//     count: a Failed or stopped record claiming the same number must never
+//     move the address of a component that is serving on it, and the caller
+//     passes nil when the component being replaced is itself running;
+//  2. a request that carries a HostPort along with AutoHost names a preferred
+//     port (restore of a migrated component sends the number it had): it is
+//     used when nothing claims it and the host has it free, even outside the
+//     auto range;
+//  3. otherwise a new port is allocated from the range.
 //
 // prev is the spec being replaced, or nil for a brand-new component. taken
-// lists host ports already spoken for by other components; the caller supplies
-// it because it holds the lock that makes that list meaningful.
-func resolveAutoPorts(ports []runtime.PortMapping, prev []runtime.PortMapping, taken map[int]bool, low, high int) ([]runtime.PortMapping, error) {
+// lists host ports already spoken for by other components (never this one's
+// own), whatever their phase — allocation and the preferred port avoid all of
+// them. liveOthers is the subset held by components that are live
+// (liveHostPorts); only those make step 1 give a port up. The caller supplies
+// both because it holds the lock that makes those lists meaningful.
+func resolveAutoPorts(ports []runtime.PortMapping, prev []runtime.PortMapping, taken, liveOthers map[int]bool, low, high int) ([]runtime.PortMapping, error) {
 	out := make([]runtime.PortMapping, len(ports))
 	copy(out, ports)
 
@@ -92,16 +108,19 @@ func resolveAutoPorts(ports []runtime.PortMapping, prev []runtime.PortMapping, t
 		if !p.AutoHost {
 			continue
 		}
-		if reused := previousHostPort(prev, p); reused != 0 {
-			out[i].HostPort, out[i].AutoHost = reused, false
-			local[reused] = true
-			continue
+		port := 0
+		if reused := previousHostPort(prev, p); reused != 0 && !liveOthers[reused] && !local[reused] {
+			port = reused
+		} else if hint := p.HostPort; hint != 0 && !taken[hint] && !local[hint] && hostPortFree(hint) {
+			port = hint
+		} else {
+			allocated, err := allocateHostPort(taken, local, low, high)
+			if err != nil {
+				return nil, fmt.Errorf("%w in %d-%d for container port %d", err, low, high, p.ContainerPort)
+			}
+			port = allocated
 		}
-		port, err := allocateHostPort(taken, local, low, high)
-		if err != nil {
-			return nil, fmt.Errorf("%w in %d-%d for container port %d", err, low, high, p.ContainerPort)
-		}
-		out[i].HostPort, out[i].AutoHost = port, false
+		out[i].HostPort, out[i].AutoHost, out[i].AutoAssigned = port, false, true
 		local[port] = true
 	}
 	return out, nil
@@ -182,6 +201,31 @@ func takenHostPorts(comps []*Component, exclude string) map[int]bool {
 		}
 	}
 	return taken
+}
+
+// liveHostPorts is every host port held by a live component other than
+// exclude: Running, or Pending/Creating — a deploy in flight that is about to
+// bind it (those phases only last for the create call; a record that failed
+// is marked Failed). Exited, Failed and Removed records claim a number but are
+// not serving on it, so they never push a working component off its port.
+func liveHostPorts(comps []*Component, exclude string) map[int]bool {
+	live := make(map[int]bool)
+	for _, c := range comps {
+		if c.ID == exclude {
+			continue
+		}
+		switch c.Status.Phase {
+		case runtime.PhaseRunning, runtime.PhaseCreating, runtime.PhasePending:
+		default:
+			continue
+		}
+		for _, p := range c.Spec.Ports {
+			if p.HostPort != 0 {
+				live[p.HostPort] = true
+			}
+		}
+	}
+	return live
 }
 
 // hasAutoPort reports whether a spec needs resolution at all, so the common

@@ -594,7 +594,8 @@ func (s *Service) reserveName(comp *Component) error {
 	if hasAutoPort(comp.Spec.Ports) {
 		taken := takenHostPorts(existing, comp.ID)
 		addReservedPorts(taken, all, comp.Spec)
-		ports, err := resolveAutoPorts(comp.Spec.Ports, reserved, taken, s.autoPortLow, s.autoPortHigh)
+		live := liveHostPorts(existing, comp.ID)
+		ports, err := resolveAutoPorts(comp.Spec.Ports, reserved, taken, live, s.autoPortLow, s.autoPortHigh)
 		if err != nil {
 			return err
 		}
@@ -635,7 +636,14 @@ func (s *Service) resolveAutoPortsFor(spec ComponentSpec, prev *Component) (Comp
 	}
 	taken := takenHostPorts(existing, prev.ID)
 	addReservedPorts(taken, all, spec)
-	ports, err := resolveAutoPorts(spec.Ports, prev.Spec.Ports, taken, s.autoPortLow, s.autoPortHigh)
+	// A running component keeps the port it is serving on, whoever else
+	// claims the number; only one that is not running gives up a port a live
+	// component holds (see resolveAutoPorts).
+	var live map[int]bool
+	if prev.Status.Phase != runtime.PhaseRunning {
+		live = liveHostPorts(existing, prev.ID)
+	}
+	ports, err := resolveAutoPorts(spec.Ports, prev.Spec.Ports, taken, live, s.autoPortLow, s.autoPortHigh)
 	if err != nil {
 		return spec, err
 	}

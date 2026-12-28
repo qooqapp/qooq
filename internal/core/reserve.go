@@ -67,7 +67,7 @@ func (s *Service) Reserve(ctx context.Context, spec ComponentSpec) (comp *Compon
 	}
 	taken := takenHostPorts(existing, "")
 	addReservedPorts(taken, all, spec)
-	ports, err := resolveAutoPorts(spec.Ports, prev, taken, s.autoPortLow, s.autoPortHigh)
+	ports, err := resolveAutoPorts(spec.Ports, prev, taken, liveHostPorts(existing, ""), s.autoPortLow, s.autoPortHigh)
 	if err != nil {
 		return nil, false, err
 	}

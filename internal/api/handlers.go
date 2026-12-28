@@ -737,11 +737,14 @@ func (h *handlers) toResponseAmong(c *core.Component, all []*core.Component) cli
 		// AutoHost is deliberately not echoed: by the time a component exists
 		// the request has been answered, and the answer is HostPort. Reporting
 		// "auto" alongside a real port would leave a reader guessing which one
-		// the component is actually published on.
+		// the component is actually published on. AutoAssigned says where
+		// that number came from, which is what a restore on another node
+		// needs to know.
 		ports = append(ports, client.PortSpec{
 			ContainerPort: p.ContainerPort,
 			HostPort:      p.HostPort,
 			Protocol:      p.Protocol,
+			AutoAssigned:  p.AutoAssigned,
 		})
 	}
 	mounts := make([]client.MountSpec, 0, len(c.Spec.Mounts))

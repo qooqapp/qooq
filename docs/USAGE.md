@@ -1234,8 +1234,13 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # re
 - `restore-imported` recreates services first (each running and waited on until ready), then the app,
   with the images and previous images the source had (so rollback works). `start: false` creates the app stopped and
   the services running, as on a stopped target (stopping a target never stops its services). It
-  can be called again: `already_restored` once done; after a partial failure it creates only what is missing. A
-  component of that name it did not create is a 409. `restore_pending` on the target says whether it is still due;
+  can be called again: `already_restored` once done; after a partial failure it creates only what is missing, and a
+  component it created that never got a container (the call was cut off while qooqd was creating it) is removed and
+  created again. A component of that name it did not create is a 409 and is never touched. A port the source chose
+  with `auto:` keeps its number when it is free here and gets another one when another component already holds it;
+  a pinned `host:container` port is kept exactly, so a clash on it is a 409. This needs the source qooqd to have
+  recorded the port as `auto_assigned`, which it does from this release on: a component deployed before the source
+  node was upgraded is restored with its port pinned until it has been deployed once after the upgrade. `restore_pending` on the target says whether it is still due;
   a successful build and deploy of the target also ends it, and restore then answers `already_restored`.
 - Addresses baked into env at deploy time still name the source node. Restored components record the source's
   advertise address, so `component ls` shows `Running (stale addr)` and `qooq watch redeploy --stale-addr` fixes them.
