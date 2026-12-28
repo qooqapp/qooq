@@ -86,6 +86,120 @@ func (w *Watcher) startComponentFor(ctx context.Context, t *Target) error {
 	return nil
 }
 
+// With services (?services=1 on stop and start) the verbs act on the whole
+// target: the app and the services: its manifest declared. Off by default —
+// stopping a target has always meant stopping its app, and a console button or
+// `qooq watch stop` that suddenly took the database down too would surprise
+// whoever relies on that. It exists for the moment something needs the target
+// quiet as a whole, such as copying a database directory that must not be
+// written while it is read.
+
+// errServiceMissing: start with services found a declared service with no
+// component on qooqd. Starting the app anyway would start it against a
+// database that is not there; a deploy is what creates it.
+var errServiceMissing = errors.New("a service this project declares has no component on qooqd; deploy the project to create it")
+
+// stopTargetWithServices stops the app first (so nothing is writing to the
+// database when it goes), then every service the target owns.
+//
+// Dropped services are included: they are stopped when the manifest drops them,
+// but someone may have started one since, and the point of this call is that
+// nothing of this target is left writing. A service that is already stopped,
+// has no container (a create that never finished) or has no component at all
+// is already where this call wants it — nothing of it can be writing — and an
+// app with no component is the same: already down. A failure part way leaves
+// what was stopped stopped; calling again finishes the rest.
+func (w *Watcher) stopTargetWithServices(ctx context.Context, t *Target) error {
+	if err := w.stopComponentFor(ctx, t); err != nil && !errors.Is(err, errNoComponent) {
+		return err
+	}
+	comps, err := w.serviceComponentsFor(ctx, t, true)
+	if err != nil {
+		return err
+	}
+	for _, sc := range comps {
+		if sc.comp == nil || sc.comp.DesiredState == "Stopped" || sc.comp.ContainerID == "" {
+			continue
+		}
+		if _, err := w.client.StopComponent(ctx, sc.comp.ID); err != nil && !client.IsNotFound(err) {
+			return fmt.Errorf("stop service %s: %w", sc.name, err)
+		}
+	}
+	return nil
+}
+
+// startTargetWithServices starts every service the manifest still declares,
+// each waited on until ready exactly as a deploy waits before it starts the
+// app, and only then the app. A service that does not become ready stops it
+// there: the app is not started against a database that is not up.
+//
+// The wait is the deploy's (serviceReadyTimeout per service), so the call can
+// take minutes; a caller with a short HTTP timeout should allow for it.
+func (w *Watcher) startTargetWithServices(ctx context.Context, t *Target) error {
+	// The app must exist before anything is started: a target that was never
+	// deployed answers the same 409 as without services.
+	if comp, err := w.componentFor(ctx, t); err != nil {
+		return err
+	} else if comp == nil {
+		return errNoComponent
+	}
+	comps, err := w.serviceComponentsFor(ctx, t, false)
+	if err != nil {
+		return err
+	}
+	for _, sc := range comps {
+		if sc.comp == nil {
+			return fmt.Errorf("%w (%s)", errServiceMissing, sc.name)
+		}
+		// Starting one that is already running would only reset its
+		// readiness; waiting on it is all it needs.
+		if sc.comp.Phase != "Running" || sc.comp.DesiredState != "Running" {
+			if _, err := w.client.StartComponent(ctx, sc.comp.ID); err != nil {
+				return fmt.Errorf("start service %s: %w", sc.name, err)
+			}
+		}
+		if err := w.waitForComponentReady(ctx, sc.comp.ID, sc.name); err != nil {
+			return err
+		}
+	}
+	return w.startComponentFor(ctx, t)
+}
+
+type serviceComponent struct {
+	name string // the service's component name
+	comp *client.ComponentResponse
+}
+
+// serviceComponentsFor is the target's services in topology order, each with
+// its component on qooqd (nil when there is none). withDropped includes the
+// services the manifest no longer declares.
+func (w *Watcher) serviceComponentsFor(ctx context.Context, t *Target, withDropped bool) ([]serviceComponent, error) {
+	topo := t.topologyForResponse()
+	if topo == nil || len(topo.Services) == 0 {
+		return nil, nil
+	}
+	all, err := w.client.ListComponents(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list components: %w", err)
+	}
+	ns := w.componentRefFor(t).namespace
+	var out []serviceComponent
+	for _, s := range topo.Services {
+		if s.Dropped && !withDropped {
+			continue
+		}
+		sc := serviceComponent{name: s.Component}
+		for i := range all {
+			if all[i].Namespace == ns && all[i].Name == s.Component && all[i].Phase != "Removed" {
+				sc.comp = &all[i]
+				break
+			}
+		}
+		out = append(out, sc)
+	}
+	return out, nil
+}
+
 // errNothingToRollBack: the component has never been replaced, or its
 // previous image is the one it is running (an image service on a moving tag).
 var errNothingToRollBack = errors.New("there is no earlier version to go back to")

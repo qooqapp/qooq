@@ -630,6 +630,24 @@ bin/qooq watch start demo     # started demo
 **停止不等於暫停。** 一個被 stop 但仍在被 watch 的 target，**下一次 push 會把它部署回來並啟動**
 ——部署這個動作本身就會啟動它所部署的東西。要讓它停著不動，`stop` 之後一併 `pause`。
 
+**stop／start 只動 app，它的 `services:` 照常在跑。** 要把整個 target 停下來——例如要在沒人寫入時複製資料庫
+目錄——呼叫 watcher API 時加 `?services=1`（`true` 也可以）：
+
+```bash
+curl -X POST -H "Authorization: Bearer $QOOQ_WATCHER_TOKEN" "http://127.0.0.1:7778/v1/targets/demo/stop?services=1"
+curl -X POST -H "Authorization: Bearer $QOOQ_WATCHER_TOKEN" "http://127.0.0.1:7778/v1/targets/demo/start?services=1"
+```
+
+stop 先停 app（沒有部署過的 app 視同已停），再停這個 target 擁有的每個服務（包括 manifest 已經拿掉的；
+沒有容器的會略過）。start 先啟動 manifest 仍宣告的每個
+服務並**等到它 ready**（跟部署時同一個等待，每個服務最多 3 分鐘），再啟動 app；服務沒有 ready 回 502 且 app
+維持停止，宣告了但沒有 component 的服務回 409。成功都回 204。之後的部署會連同 app 把停掉的服務一起啟動，所以**要讓 target 維持停止，先 `pause` 它**（stack 裡的專案要
+pause 那個 stack）。帶 `services=1` 時兩個呼叫在執行期間都佔住這個 target：target 正在 build 或部署時呼叫會回
+423（等它結束再試），所以中途不會有東西被重新啟動。stop 回 502 時 app 與部分服務可能已經停了；再呼叫一次是
+安全的，會把剩下的停掉。
+Go 程式用 `watcherclient.StopTargetWith`／`StartTargetWith` 帶 `LifecycleOptions{Services: true}`（start 的
+client timeout 要比預設的 30 秒長）。
+
 **暫停不等於拒絕部署。** `pause` 擋的只有自動那條路；`qooq watch trigger --force <name>`
 仍然會建。少了這一條，暫停中的 target 按「部署」會**靜默沒反應**，而那正是最可能有人在修的
 那個 target。
@@ -1219,7 +1237,7 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # �
   secret key 時，除非 `--allow-plaintext` 否則拒絕。匯出時正在 build 的 target 匯入後是 `failed`（那次 build 哪邊都不會跑完）。
   它不 build，也不連 qooqd。
 - `restore-imported` 先建服務（一律啟動並逐一等到 ready）再建 app，用的是來源端的 image 與上一版 image（所以
-  rollback 照常可用）。`start: false` 時 app 建好但不啟動、服務照常啟動，跟停掉的 target 一樣（停 target 從不停它的服務）。可以重複呼叫：完成後回 `already_restored`；部分失敗後只建還缺的，而它建的 component 若從沒拿到容器
+  rollback 照常可用）。`start: false` 時 app 建好但不啟動、服務照常啟動，跟停掉的 target 一樣（一般的 stop 不會停它的服務）。可以重複呼叫：完成後回 `already_restored`；部分失敗後只建還缺的，而它建的 component 若從沒拿到容器
   （qooqd 建到一半呼叫被中斷）會先刪掉再重建。同名但不是它建的 component 回 409，而且完全不動。來源端用 `auto:`
   配到的 port，在這邊沒人佔時沿用同一個號碼，已被其他 component 佔用就改配一個；明寫的 `host:container` port
   原樣保留，撞到就是 409。前提是來源端 qooqd 有把那個 port 記成 `auto_assigned`，這是從這一版開始才記的：

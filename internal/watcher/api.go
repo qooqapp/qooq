@@ -506,12 +506,55 @@ var deleteLockWait = 30 * time.Second
 
 // handleStopTarget and handleStartTarget act on the process, leaving everything
 // else — the target, its settings, its images — exactly where it was.
+//
+// ?services=1 (or true) extends them to the target's services: stop takes the
+// app down and then its services, start brings the services up and ready and
+// then the app (stopTargetWithServices, startTargetWithServices). Without it
+// they act on the app alone, as they always have.
+//
+// With services they hold the target's lock and claim for the whole call, so
+// no build or deploy of the target — which would start its services again —
+// runs in the middle of it; one already running answers 423 rather than
+// making the caller wait for a whole build. That holds only for the call:
+// keeping the target stopped afterwards is what pause is for.
 func (w *Watcher) handleStopTarget(c *gin.Context) {
+	if withServices(c) {
+		w.exclusiveLifecycleAction(c, (*Watcher).stopTargetWithServices)
+		return
+	}
 	w.lifecycleAction(c, (*Watcher).stopComponentFor)
 }
 
 func (w *Watcher) handleStartTarget(c *gin.Context) {
+	if withServices(c) {
+		w.exclusiveLifecycleAction(c, (*Watcher).startTargetWithServices)
+		return
+	}
 	w.lifecycleAction(c, (*Watcher).startComponentFor)
+}
+
+// exclusiveLifecycleAction is lifecycleAction under the target's lock (not
+// waited for: 423 while a deploy holds it, as rollback does) and its
+// cross-watcher claim (423 while another watcher works on it).
+func (w *Watcher) exclusiveLifecycleAction(c *gin.Context, do func(*Watcher, context.Context, *Target) error) {
+	unlock, ok := w.tryLockTarget(c.Param("name"))
+	if !ok {
+		respondErr(c, http.StatusLocked, errDeployInProgress)
+		return
+	}
+	defer unlock()
+	release, ok := w.claimForRequest(c, c.Param("name"))
+	if !ok {
+		return
+	}
+	defer release()
+	w.lifecycleAction(c, do)
+}
+
+// withServices reads the services query flag of stop and start.
+func withServices(c *gin.Context) bool {
+	v := c.Query("services")
+	return v == "1" || strings.EqualFold(v, "true")
 }
 
 // handleRollbackTarget swaps the running version for the one before it.
@@ -548,7 +591,8 @@ func (w *Watcher) lifecycleAction(c *gin.Context, do func(*Watcher, context.Cont
 	}
 	if err := do(w, c.Request.Context(), t); err != nil {
 		switch {
-		case errors.Is(err, errNoComponent), errors.Is(err, errNothingToRollBack), errors.Is(err, errDeploySpecUnreadable):
+		case errors.Is(err, errNoComponent), errors.Is(err, errNothingToRollBack), errors.Is(err, errDeploySpecUnreadable),
+			errors.Is(err, errServiceMissing):
 			respondErr(c, http.StatusConflict, err)
 		case errors.Is(err, errNoDaemon):
 			respondErr(c, http.StatusServiceUnavailable, err)

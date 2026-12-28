@@ -221,6 +221,37 @@ func (c *Client) StartTarget(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodPost, "/v1/targets/"+name+"/start", nil, nil)
 }
 
+// LifecycleOptions are the options of StopTargetWith and StartTargetWith.
+type LifecycleOptions struct {
+	// Services extends the call to the target's services (?services=1):
+	// stop takes the app down and then its services; start brings each
+	// service up and waits until it is ready, then starts the app (409 when a
+	// declared service has no component, 502 when one does not become ready,
+	// with the app left stopped). Both answer 423 while a build or deploy of
+	// the target runs. The wait can take minutes per service, so
+	// give the client a timeout to match (WithTimeout). False is StopTarget
+	// and StartTarget exactly: the app alone.
+	Services bool
+}
+
+func (o LifecycleOptions) query() url.Values {
+	q := url.Values{}
+	if o.Services {
+		q.Set("services", "1")
+	}
+	return q
+}
+
+// StopTargetWith is StopTarget with LifecycleOptions.
+func (c *Client) StopTargetWith(ctx context.Context, name string, opts LifecycleOptions) error {
+	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+url.PathEscape(name)+"/stop", opts.query()), nil, nil)
+}
+
+// StartTargetWith is StartTarget with LifecycleOptions.
+func (c *Client) StartTargetWith(ctx context.Context, name string, opts LifecycleOptions) error {
+	return c.do(ctx, http.MethodPost, withQuery("/v1/targets/"+url.PathEscape(name)+"/start", opts.query()), nil, nil)
+}
+
 // RollbackTarget puts the previous version back (POST
 // /v1/targets/{name}/rollback). 409: nothing to go back to; 423: a deploy is
 // in progress. Calling it twice goes forward again.

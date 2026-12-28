@@ -5,6 +5,13 @@ The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qoo
 
 ## Unreleased
 
+- watcher: `POST /v1/targets/{name}/stop?services=1` stops the app and then the target's services;
+  `start?services=1` starts the services, waits until each is ready, then starts the app (502 and the app stays
+  stopped if a service does not become ready). Without the flag both act on the app alone, as before.
+  `watcherclient.StopTargetWith` / `StartTargetWith` take `LifecycleOptions{Services: true}`. With the flag the
+  call holds the target (423 while a build or deploy of it runs); a later deploy starts the services again, so
+  pause the target (or its stack) first to keep it stopped.
+
 - A successful build and deploy of a target brought in by `migrate import` ends its pending restore:
   `restore_pending` turns false and `restore-imported` answers `already_restored`. A failed build changes nothing.
 - qooqd records which host ports it chose for `auto:` (`auto_assigned: true` on component ports). The flag is

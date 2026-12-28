@@ -638,6 +638,27 @@ bin/qooq watch start demo     # started demo
 **Stop is not pause.** A target that is stopped but still watched will **be deployed back and started by the next push**
 — the act of deploying itself starts whatever it deploys. To keep it stopped, `pause` as well after `stop`.
 
+**Stop and start act on the app only; its `services:` keep running.** To take the whole target down — for example
+so a database directory can be copied while nothing writes to it — call the watcher API with `?services=1`
+(`true` also works):
+
+```bash
+curl -X POST -H "Authorization: Bearer $QOOQ_WATCHER_TOKEN" "http://127.0.0.1:7778/v1/targets/demo/stop?services=1"
+curl -X POST -H "Authorization: Bearer $QOOQ_WATCHER_TOKEN" "http://127.0.0.1:7778/v1/targets/demo/start?services=1"
+```
+
+Stop takes the app down first (an app with nothing deployed counts as down), then every service the target owns
+(including ones the manifest has dropped; one with no container is skipped).
+Start brings each service the manifest still declares up and **waits until it is ready** (the same wait as a deploy,
+up to 3 minutes per service), then starts the app; a service that does not become ready answers 502 and the app
+stays stopped, and a declared service with no component answers 409. Both answer 204 on success. A later deploy
+starts stopped services again along with the app, so **to keep the target stopped, `pause` it first** (for a
+stack project, pause the stack). With `services=1` both calls hold the target for their whole run: one made while a
+build or deploy of the target is running answers 423 (try again when it has finished), so nothing is started
+again in the middle. A 502 from stop can leave the app and some services already stopped; calling it again is
+safe and stops the rest. From Go, `watcherclient.StopTargetWith` / `StartTargetWith` with
+`LifecycleOptions{Services: true}` (give the client a longer timeout than the default 30s for start).
+
 **Pause is not a refusal to deploy.** `pause` only blocks the automatic path; `qooq watch trigger --force <name>`
 still builds. Without this, pressing "deploy" on a paused target would **silently do nothing**, and that is exactly the target
 someone is most likely fixing.
@@ -1233,7 +1254,7 @@ curl -X POST .../v1/targets/acme-web/restore-imported -d '{"start":true}'   # re
   nothing and does not contact qooqd.
 - `restore-imported` recreates services first (each running and waited on until ready), then the app,
   with the images and previous images the source had (so rollback works). `start: false` creates the app stopped and
-  the services running, as on a stopped target (stopping a target never stops its services). It
+  the services running, as on a stopped target (a plain stop never stops its services). It
   can be called again: `already_restored` once done; after a partial failure it creates only what is missing, and a
   component it created that never got a container (the call was cut off while qooqd was creating it) is removed and
   created again. A component of that name it did not create is a 409 and is never touched. A port the source chose

@@ -539,3 +539,34 @@ func TestTriggerAndRollbackEscapeTheName(t *testing.T) {
 		}
 	}
 }
+
+// The services flag rides on the query of the same stop/start routes; the old
+// methods and a zero LifecycleOptions send no query at all.
+func TestStopStartTargetWithServices(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		call  func(*Client) error
+		path  string
+		query string
+	}{
+		{"stop", func(c *Client) error { return c.StopTarget(context.Background(), "web") }, "/v1/targets/web/stop", ""},
+		{"start", func(c *Client) error { return c.StartTarget(context.Background(), "web") }, "/v1/targets/web/start", ""},
+		{"stop zero opts", func(c *Client) error { return c.StopTargetWith(context.Background(), "web", LifecycleOptions{}) }, "/v1/targets/web/stop", ""},
+		{"stop services", func(c *Client) error {
+			return c.StopTargetWith(context.Background(), "web", LifecycleOptions{Services: true})
+		}, "/v1/targets/web/stop", "services=1"},
+		{"start services", func(c *Client) error {
+			return c.StartTargetWith(context.Background(), "web", LifecycleOptions{Services: true})
+		}, "/v1/targets/web/start", "services=1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, got := newServer(t, http.StatusNoContent, "")
+			if err := tc.call(c); err != nil {
+				t.Fatal(err)
+			}
+			if got.method != http.MethodPost || got.path != tc.path || got.rawQuery != tc.query {
+				t.Errorf("sent %s %s?%s, want POST %s?%s", got.method, got.path, got.rawQuery, tc.path, tc.query)
+			}
+		})
+	}
+}

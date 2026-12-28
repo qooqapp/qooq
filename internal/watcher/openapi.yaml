@@ -1125,6 +1125,17 @@ paths:
         watched comes back up the next time the repository moves, because a
         deploy starts what it deploys. To stop it staying stopped, pause as
         well.
+
+        By default only the app is stopped; its services keep running. With
+        services=1 the app is stopped first (an app with nothing deployed
+        counts as stopped) and then every service the target owns (including
+        ones its manifest has dropped), so nothing of the target is left
+        running. A service already stopped, with no container, or with no
+        component counts as stopped. The call holds the target while it runs:
+        made while a build or deploy of it is in progress it answers 423.
+        A later deploy starts the services again along with the app, so to
+        keep the target stopped pause it (or its stack) first. On 502 the
+        app and some services may already be stopped; calling again is safe.
       operationId: stopTarget
       parameters:
         - name: name
@@ -1133,6 +1144,13 @@ paths:
           schema:
             type: string
           description: Target name.
+        - name: services
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["1", "true"]
+          description: Also stop the target's services, after the app.
       responses:
         '204':
           description: Stopped.
@@ -1158,8 +1176,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: >
+            services=1 only: a build or deploy of the target is in progress,
+            or another watcher sharing the database is working on it. Try
+            again when it has finished.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '502':
-          description: qooqd refused or could not be reached.
+          description: >
+            qooqd refused or could not be reached. With services=1 the app and
+            some services may already be stopped; calling again is safe.
           content:
             application/json:
               schema:
@@ -1176,7 +1205,17 @@ paths:
       summary: Start a stopped deployment
       description: >
         Starts the target's component again, from the image of the last
-        successful deploy. Nothing is rebuilt.
+        successful deploy. Nothing is rebuilt. By default only the app is
+        started.
+
+        With services=1 every service the manifest still declares is started
+        first and waited on until ready (the same wait a deploy does, up to
+        three minutes per service), then the app. If a service does not
+        become ready the call answers 502 and the app is not started; a
+        declared service with no component answers 409. Like stop with
+        services=1 it holds the target while it runs (423 while a build or
+        deploy of it is in progress). Allow for the wait in the client's
+        timeout.
       operationId: startTarget
       parameters:
         - name: name
@@ -1185,6 +1224,13 @@ paths:
           schema:
             type: string
           description: Target name.
+        - name: services
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["1", "true"]
+          description: Start the target's services first, each waited on until ready.
       responses:
         '204':
           description: Started.
@@ -1201,13 +1247,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: The target has nothing deployed yet, or its stored deploy_spec cannot be read.
+          description: >
+            The target has nothing deployed yet, or its stored deploy_spec
+            cannot be read; with services=1 also a declared service with no
+            component on qooqd.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: >
+            services=1 only: a build or deploy of the target is in progress,
+            or another watcher sharing the database is working on it. Try
+            again when it has finished.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '502':
-          description: qooqd refused or could not be reached.
+          description: qooqd refused or could not be reached; with services=1 also a service that did not become ready (the app is then not started).
           content:
             application/json:
               schema:
