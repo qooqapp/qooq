@@ -132,7 +132,7 @@ project site-a hello.site "custom type A"
 if deploy site-a; then ok "deploy succeeded"; else
   bad "deploy failed: $(tail -3 "$WORK/deploy-site-a.out")"
 fi
-generated site-a | grep -q 'template: hellosite' && ok "the generated qooq.yaml uses template: hellosite" \
+generated site-a | grep 'template: hellosite' >/dev/null && ok "the generated qooq.yaml uses template: hellosite" \
   || { bad "the generated qooq.yaml does not name the custom type"; generated site-a | sed 's/^/        /'; }
 [ "$(body site-a)" = "custom type A" ] && ok "the app answers with the project's page" \
   || bad "the app answered '$(body site-a)'"
@@ -159,7 +159,7 @@ step "4. a detectors directory others can write to is not used"
 chmod 0777 "$WORK/detectors"
 project site-d hello.site "must not be served by the custom type"
 deploy site-d
-if generated site-d | grep -q 'template: hellosite'; then
+if generated site-d | grep 'template: hellosite' >/dev/null; then
   bad "a type from a world-writable directory was used"
 else
   ok "the world-writable directory's types were ignored"

@@ -84,7 +84,7 @@ step "daemon"
 # than 7777/7778, e.g. a separate -instance next to a live stack; `qooq status`
 # only looks at the fixed ports, so ask the watcher itself.
 if { [ -n "${QOOQ_WATCHER_ADDR:-}" ] && curl -fsS "${QOOQ_WATCHER_ADDR%/}/healthz" >/dev/null 2>&1; } ||
-   "$QOOQ" status 2>/dev/null | grep -q 'qooq-watcher.*up'; then
+   "$QOOQ" status 2>/dev/null | grep 'qooq-watcher.*up' >/dev/null; then
   ok "已經在跑，沿用（結束時不會關掉）"
 else
   if "$QOOQ" up >/dev/null 2>&1; then
@@ -186,7 +186,7 @@ deadline=$(( $(date +%s) + 300 ))
 while :; do
   done_count=0
   for p in $PROJECTS; do
-    "$QOOQ" watch get "$NS-$p" 2>/dev/null | grep -q 'last_build_status: success' && done_count=$((done_count+1))
+    "$QOOQ" watch get "$NS-$p" 2>/dev/null | grep 'last_build_status: success' >/dev/null && done_count=$((done_count+1))
   done
   [ "$done_count" = 3 ] && break
   if [ "$(date +%s)" -ge "$deadline" ]; then

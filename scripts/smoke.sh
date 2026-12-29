@@ -4,7 +4,8 @@
 #   scripts/smoke.sh
 #
 # 做完會把自己建立的東西全部清掉，並把機器還原成執行前的樣子——daemon 本來沒在跑
-# 就關掉、本來在跑就留著。
+# 就關掉、本來在跑就留著。自己起的那一組用暫存的 QOOQ_HOME 與獨立的 instance，
+# 不碰 ~/.qooq：那裡面可能有「應該在跑」的服務，起在它上面會把它們一起拉起來。
 #
 # 用途是「這個 build 到底能不能用」，不是取代 make test（那是單元測試）。
 # 兩者測的東西不一樣：這支跑的是真的 docker、真的 git、真的 HTTP。
@@ -14,8 +15,10 @@ set -uo pipefail
 QOOQ="${QOOQ:-}"
 WORK=""
 STARTED_DAEMONS=0
+OWN_HOME=""
 NAME=qooq-smoke
 FAILED=0
+DONE=0   # 走到結論才是 1；中途 exit 也算失敗，要留 log
 
 step()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok()    { printf '  \033[32mOK\033[0m    %s\n' "$*"; }
@@ -28,11 +31,23 @@ cleanup() {
     "$QOOQ" watch rm "$NAME"      >/dev/null 2>&1 && info "移除 watch target"
     "$QOOQ" component rm "$NAME"  >/dev/null 2>&1 && info "移除 component"
   fi
-  docker rmi -f "$(docker images "$NAME" -q) " >/dev/null 2>&1
+  docker images "$NAME" -q | sort -u | while read -r img; do docker rmi -f "$img" >/dev/null 2>&1; done
   [ -n "$WORK" ] && rm -rf "$WORK" && info "移除暫存目錄"
   # 只有這支腳本起的 daemon 才由它關掉：本來就在跑的是使用者的，不要動。
   if [ "$STARTED_DAEMONS" = 1 ] && [ -n "$QOOQ" ]; then
     "$QOOQ" down >/dev/null 2>&1 && info "關掉本腳本起的 daemon"
+  fi
+  if [ -n "$OWN_HOME" ]; then
+    # `qooq down` 刻意留著容器，所以自己起的 ingress 要自己收，不然它會一直佔著 port。
+    # 等 daemon 停了才刪（它在跑就會把 ingress 補回來），而且只認自己的 instance。
+    docker ps -aq --filter "label=qooq.instance=$QOOQ_INSTANCE" | while read -r c; do
+      docker rm -f "$c" >/dev/null 2>&1 && info "移除本腳本留下的容器"
+    done
+    if [ "$FAILED" = 0 ] && [ "$DONE" = 1 ]; then
+      rm -rf "$OWN_HOME" 2>/dev/null || info "刪不掉部分暫存資料（容器寫的檔案屬於 root）：$OWN_HOME"
+    else
+      info "daemon 的 log 留在 $OWN_HOME"
+    fi
   fi
 }
 trap cleanup EXIT
@@ -68,11 +83,22 @@ step "daemon"
 # QOOQ_WATCHER_ADDR (with QOOQ_ADDR) points at a pair started somewhere other
 # than 7777/7778, e.g. a separate -instance next to a live stack; `qooq status`
 # only looks at the fixed ports, so ask the watcher itself.
+# 這裡不能用 grep -q：它一找到就結束，還在寫的 `qooq status` 會吃到 SIGPIPE，
+# pipefail 便把「在跑」判成「沒在跑」——結束時就會關掉使用者的 daemon。
 if { [ -n "${QOOQ_WATCHER_ADDR:-}" ] && curl -fsS "${QOOQ_WATCHER_ADDR%/}/healthz" >/dev/null 2>&1; } ||
-   "$QOOQ" status 2>/dev/null | grep -q 'qooq-watcher.*up'; then
+   "$QOOQ" status 2>/dev/null | grep 'qooq-watcher.*up' >/dev/null; then
   ok "已經在跑，沿用（結束時不會關掉）"
 else
   info "沒在跑，啟動中…"
+  if [ -z "${QOOQ_HOME:-}" ]; then
+    OWN_HOME=$(mktemp -d "${TMPDIR:-/tmp}/qooq-smoke-home.XXXXXX")
+    export QOOQ_HOME="$OWN_HOME" QOOQ_INSTANCE="smoke-$$"
+    # ingress 的容器名稱是固定的，停掉的 qooq 也會留著它。撞名就不開，改測 host port。
+    if [ -n "$(docker ps -aq --filter 'name=^/?qooq-ingress$')" ]; then
+      "$QOOQ" config set ingress.port 0 >/dev/null 2>&1 || { bad "關不掉測試用的 ingress"; exit 1; }
+      info "這台機器已經有 qooq-ingress，這次不測 ingress"
+    fi
+  fi
   if "$QOOQ" up >/dev/null 2>&1; then
     STARTED_DAEMONS=1
     ok "已啟動（結束時會關掉）"
@@ -244,7 +270,7 @@ else
 fi
 
 # 停掉的是行程，不是這個專案：target 還在，而且 ls 要講得出它停了。
-if "$QOOQ" watch ls 2>/dev/null | grep -q "^${NAME}[[:space:]]"; then
+if "$QOOQ" watch ls 2>/dev/null | grep "^${NAME}[[:space:]]" >/dev/null; then
   ok "target 還在（停的是服務，不是專案）"
 else
   bad "stop 把 target 一起弄不見了"
@@ -254,20 +280,21 @@ fi
 back=""
 for _ in $(seq 1 30); do
   body=$(fetch "${endpoint}" 2)
-  [ -n "$body" ] && { back=yes; break; }
+  # 要等到 app 自己的內容：ingress 會代答「沒在跑」頁面，有回應不等於活了。
+  [ "$body" = "qooq smoke v2" ] && { back=yes; break; }
   sleep 1
 done
 if [ "$back" = yes ]; then
   ok "start 之後位址又活了（內容：${body}）"
 else
-  bad "start 之後 30 秒內位址還是不通"
+  bad "start 之後 30 次重試內 app 沒有回來（拿到：${body:-空}）"
 fi
 
 step "暫停自動部署"
 "$QOOQ" watch pause "$NAME" >/dev/null 2>&1 || { bad "watch pause 指令失敗"; exit 1; }
 
 # 看得見，這是重點：一個看不出來的暫停就是「為什麼它不再部署了」永遠查不到。
-if "$QOOQ" watch ls 2>/dev/null | grep "^${NAME}[[:space:]]" | grep -q "(paused)"; then
+if "$QOOQ" watch ls 2>/dev/null | grep "^${NAME}[[:space:]]" | grep "(paused)" >/dev/null; then
   ok "ls 的 STATUS 欄看得出它暫停了"
 else
   bad "ls 沒有講出暫停：$("$QOOQ" watch ls 2>/dev/null | grep "^${NAME}[[:space:]]")"
@@ -275,10 +302,10 @@ fi
 
 # 暫停動的是輪詢，不是行程——東西要照常在服務。
 body=$(fetch "$endpoint" 5)
-if [ -n "$body" ]; then
+if [ "$body" = "qooq smoke v2" ]; then
   ok "暫停不影響正在跑的服務（${body}）"
 else
-  bad "暫停之後服務不見了"
+  bad "暫停之後服務不見了（拿到：${body:-空}）"
 fi
 
 # push 一個 commit，它不該被自動部署。
@@ -289,11 +316,11 @@ git push -q qooq main 2>&1 || { bad "push 失敗"; exit 1; }
 info "已 push 第三個 commit，等 40 秒確認它不會被自動部署…"
 sleep 40
 body=$(fetch "$endpoint" 5)
-if [ "$body" = "qooq smoke v3" ]; then
-  bad "暫停中仍然自動部署了"
-else
-  ok "暫停中沒有自動部署（還是 ${body:-空}）"
-fi
+case "$body" in
+  "qooq smoke v2") ok "暫停中沒有自動部署（還是 ${body}）" ;;
+  "qooq smoke v3") bad "暫停中仍然自動部署了" ;;
+  *)               bad "暫停期間服務不見了（拿到：${body:-空}）" ;;
+esac
 
 # 但明確要求部署仍然要動——暫停的是自動，不是部署本身。
 "$QOOQ" watch trigger "$NAME" --force >/dev/null 2>&1 || { bad "trigger 失敗"; exit 1; }
@@ -326,6 +353,7 @@ else
 fi
 
 # --- 結論 -------------------------------------------------------------------
+DONE=1
 if [ "$FAILED" = 0 ]; then
   printf '\n\033[32m全部通過\033[0m — 部署鏈是活的\n'
 else

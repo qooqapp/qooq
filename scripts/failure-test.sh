@@ -92,7 +92,7 @@ answers() {
 # no_stray_build_containers: an interrupted build must not leave its step
 # container behind (docker build's intermediate containers run "sleep 25").
 no_stray_build_containers() {
-  ! docker ps -a --no-trunc --format '{{.Command}}' | grep -q 'sleep 25'
+  ! docker ps -a --no-trunc --format '{{.Command}}' | grep 'sleep 25' >/dev/null
 }
 
 step "environment"

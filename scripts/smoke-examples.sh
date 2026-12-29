@@ -90,7 +90,7 @@ if [ -z "${QOOQ_BIN_DIR:-}" ] && [ -x ./bin/qooqd ]; then
 fi
 
 step "daemon"
-if "$QOOQ" status 2>/dev/null | grep -q 'qooq-watcher.*up'; then
+if "$QOOQ" status 2>/dev/null | grep 'qooq-watcher.*up' >/dev/null; then
   ok "已經在跑，沿用（結束時不會關掉）"
 else
   if "$QOOQ" up >/dev/null 2>&1; then
