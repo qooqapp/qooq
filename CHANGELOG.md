@@ -3,11 +3,11 @@
 What changed in each release of qooq (`qooqd`, `qooq-watcher`, the deploy skill and `install.sh`).
 The `qooq` CLI has its own releases in [qooq-cli](https://github.com/qooqapp/qooq-cli/releases).
 
-## Unreleased
+## v0.8.13 — 2026-12-30
 
 - watcher: `GET /v1/targets` and `GET /v1/targets/{name}` say when qooqd could not be read for a target
-  (`runtime_error`, also set when its deploy_spec does not parse; empty when the read succeeded) and when a component does not exist (`component_absent` on the target, `absent` on each
-  `topology.services` entry). Before, both cases left an empty phase. Existing fields are unchanged.
+  (`runtime_error`, also set when its deploy_spec does not parse; empty when the read succeeded) and when a
+  component does not exist (`component_absent` on the target, `absent` on each `topology.services` entry). Before, both cases left an empty phase. Existing fields are unchanged.
 
 - watcher: `POST /v1/targets/{name}/stop?services=1` stops the app and then the target's services;
   `start?services=1` starts the services, waits until each is ready, then starts the app (502 and the app stays
