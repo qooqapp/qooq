@@ -20,6 +20,15 @@ import (
 // succeeded and a container that is crash-looping look identical if only the
 // build is reported.
 
+// runtimeUnreadable is TargetResponse.RuntimeError when the daemon's
+// component list could not be read. Fixed text, not the error: the error can
+// carry the daemon's address and internals, and the log already has it.
+const runtimeUnreadable = "could not read deployed state from qooqd"
+
+// runtimeSpecUnreadable is RuntimeError for a target whose stored deploy_spec
+// does not parse, so which component is its own cannot be known.
+const runtimeSpecUnreadable = "deploy_spec does not parse; deployed state unknown"
+
 // attachRuntimeState fills in the deployed state for a set of targets.
 //
 // One ListComponents call for the whole set, not one per target: a page listing
@@ -38,6 +47,13 @@ func (w *Watcher) attachRuntimeState(ctx context.Context, targets []TargetRespon
 	comps, err := w.client.ListComponents(ctx)
 	if err != nil {
 		w.log.Debug("could not read deployed state; listing without it", zap.Error(err))
+		// Said out loud, not only left empty: an empty phase is also what a
+		// target with nothing deployed would have had, and a caller deciding
+		// whether something is still running must not read "could not look"
+		// as "nothing there". The daemon's own words stay in the log.
+		for i := range targets {
+			targets[i].RuntimeError = runtimeUnreadable
+		}
 		return
 	}
 
@@ -54,6 +70,14 @@ func (w *Watcher) attachRuntimeState(ctx context.Context, targets []TargetRespon
 	}
 
 	for i := range targets {
+		// A deploy_spec that does not parse has no known namespace, and
+		// reading it as default would match (or miss) a component in the
+		// wrong namespace: a running tenant app would read as absent. Nothing
+		// is known about it, which is what runtime_error says.
+		if _, err := parseDeploySpec(string(targets[i].DeploySpec)); err != nil {
+			targets[i].RuntimeError = runtimeSpecUnreadable
+			continue
+		}
 		ns := targets[i].Namespace
 		if ns == "" {
 			ns = client.DefaultNamespace
@@ -63,11 +87,14 @@ func (w *Watcher) attachRuntimeState(ctx context.Context, targets []TargetRespon
 			for j := range topo.Services {
 				if sc, ok := byRef[key{ns, topo.Services[j].Component}]; ok {
 					topo.Services[j].Phase = sc.Phase
+				} else {
+					topo.Services[j].Absent = true
 				}
 			}
 		}
 		c, ok := byRef[key{ns, targets[i].ComponentName}]
 		if !ok {
+			targets[i].ComponentAbsent = true
 			continue
 		}
 		targets[i].Endpoints = c.Endpoints

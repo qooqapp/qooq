@@ -169,6 +169,19 @@ type TargetResponse struct {
 	// the first is no longer the last commit, which is how a reader can tell.
 	ComponentVersion         string `json:"component_version,omitempty"`
 	ComponentPreviousVersion string `json:"component_previous_version,omitempty"`
+	// ComponentAbsent is true when the daemon was read and has no component
+	// for this target (never deployed, or removed). An empty component_phase
+	// alone cannot say that: it is also what an unreadable daemon leaves.
+	ComponentAbsent bool `json:"component_absent,omitempty"`
+	// RuntimeError is non-empty when the daemon's state could not be read for
+	// this target (the daemon did not answer, or the target's deploy_spec does
+	// not parse). Every runtime field above, component_absent and each
+	// service's phase and absent are then unknown, not empty or false.
+	//
+	// Only GET /v1/targets and GET /v1/targets/{name} read the daemon. On
+	// those, empty means the read succeeded; other endpoints that return a
+	// target never fill the runtime fields at all.
+	RuntimeError string `json:"runtime_error,omitempty"`
 
 	// Topology says what the last successful build wired together: the
 	// services it started and the components it referenced. Empty for image
@@ -396,6 +409,9 @@ type TopologyService struct {
 	Type      string `json:"type"`
 	Version   string `json:"version,omitempty"`
 	Phase     string `json:"phase,omitempty"`
+	// Absent is true when the daemon was read and has no component for this
+	// service. With runtime_error set on the target it stays false: unknown.
+	Absent bool `json:"absent,omitempty"`
 	// Dropped is a service the manifest no longer declares. Its container is
 	// stopped and its data kept until someone deletes it (DELETE
 	// /v1/targets/{name}/services/{service}) or removes the project: deleting

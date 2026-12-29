@@ -483,8 +483,8 @@ components:
           description: >
             Where the deployment can be reached, as reported by qooqd.
             Best-effort: a daemon that cannot be reached leaves this and the
-            two component_ fields empty rather than failing the listing — the
-            build state is still true and still worth showing.
+            component_ fields empty rather than failing the listing (the build
+            state is still true and still worth showing), and sets runtime_error.
         component_phase:
           type: string
           description: >
@@ -509,6 +509,21 @@ components:
         component_previous_version:
           type: string
           description: Tag a rollback would put back; absent when there is none.
+        component_absent:
+          type: boolean
+          description: >
+            True when qooqd was read and has no component for this target
+            (never deployed, or removed). An empty component_phase alone does
+            not say that; it is also what an unreadable qooqd leaves.
+        runtime_error:
+          type: string
+          description: >
+            Set when qooqd's state could not be read for this target (qooqd
+            did not answer, or the target's deploy_spec does not parse). The
+            component_ fields, component_absent and each service's phase and
+            absent are then unknown, not empty or false. Only GET /v1/targets
+            and GET /v1/targets/{name} read qooqd; on those, empty or missing
+            means the read succeeded. Other responses never carry runtime state.
         topology:
           type: object
           description: >
@@ -528,6 +543,11 @@ components:
                   type: {type: string, description: postgres, redis, ...}
                   version: {type: string}
                   phase: {type: string}
+                  absent:
+                    type: boolean
+                    description: >
+                      True when qooqd was read and has no component for this
+                      service. Stays false when runtime_error is set (unknown).
             references:
               type: array
               items: {type: string}
